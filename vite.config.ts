@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -81,4 +82,7 @@ export default defineConfig({
   },
   worker: { format: 'iife' },  // classic workers: they importScripts() the vendor/ libraries
   plugins: [serviceWorker(), classicWorkersInDev()],
+  test: {
+    include: ['tests/unit/**/*.test.ts'],
+  },
 });

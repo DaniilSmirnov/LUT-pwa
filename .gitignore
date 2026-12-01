@@ -2,3 +2,5 @@
 node_modules/
 dist/
 _site/
+playwright-report/
+test-results/
