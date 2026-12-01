@@ -20,7 +20,7 @@
   <label class="btn ghost" title="Открыть фото">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
     <span>Открыть</span>
-    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg" multiple hidden>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.arw,.dng,.cr2,.cr3,.nef,.raf,.orf,.rw2,.pef,.srw" multiple hidden>
   </label>
   <div class="title" id="title">Плёнка</div>
   <button class="btn accent" id="export" disabled>Экспорт</button>
@@ -33,12 +33,12 @@
     <div class="frame">
       <div class="perf"></div>
       <div class="empty-text">
-        <strong>Выберите JPG</strong>
+        <strong>Выберите JPG или RAW</strong>
         <span>или перетащите сюда. Фото не покидают телефон.</span>
       </div>
       <div class="perf"></div>
     </div>
-    <input id="file2" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg" multiple hidden>
+    <input id="file2" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.arw,.dng,.cr2,.cr3,.nef,.raf,.orf,.rw2,.pef,.srw" multiple hidden>
   </label>
   <div id="busy" class="busy" hidden><div class="spin"></div><span id="busyText">Открываю…</span></div>
 </main>

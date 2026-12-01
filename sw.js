@@ -1,6 +1,6 @@
-// Offline cache: the whole app (≈6.5 MB, mostly the look tables) is
+// Offline cache: the whole app (≈7 MB: the look tables and the LibRaw wasm) is
 // precached on install and served cache-first. Bump VERSION on every release.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `plenka-${VERSION}`;
 const FILES = [
   "./",
@@ -12,6 +12,9 @@ const FILES = [
   "js/render.js",
   "js/exif.js",
   "js/encode-worker.js",
+  "js/raw-worker.js",
+  "vendor/libraw.js",
+  "vendor/libraw.wasm",
   "vendor/jpeg-encoder.js",
   "icons/icon-192.png",
   "icons/icon-512.png",

@@ -50,3 +50,69 @@ export function withExif(jpeg, exif) {
   out.set(src.subarray(at), at + 4 + exif.length);
   return out;
 }
+
+/**
+ * A minimal EXIF block (Make, Model, date, exposure, lens) for photos decoded
+ * from RAW, from the metadata LibRaw reports. Big-endian TIFF.
+ */
+export function buildExif(info) {
+  if (!info) return null;
+  const ascii = (s) => new TextEncoder().encode(String(s || '').replace(/[^\x20-\x7e]/g, '').trim() + '\0');
+  const rat = (v, den = 1) => {
+    if (!(v > 0)) return null;
+    if (v < 1 && den === 1) return [1, Math.round(1 / v)];           // shutter 1/250
+    return [Math.round(v * den), den];
+  };
+  const pad = (n) => String(n).padStart(2, '0');
+  let date = null;
+  if (info.timestamp > 0) {
+    // LibRaw builds the timestamp with mktime() from the camera's wall clock;
+    // the wasm libc runs in UTC, so reading it back in UTC gives that clock.
+    const d = new Date(info.timestamp * 1000);
+    date = `${d.getUTCFullYear()}:${pad(d.getUTCMonth() + 1)}:${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  }
+  // [tag, type, value]: type 2 ascii, 3 short, 5 rational, 4 long
+  const ifd0 = [[0x010f, 2, ascii(info.make)], [0x0110, 2, ascii(info.model)], [0x0112, 3, 1],
+    [0x0131, 2, ascii('Plenka PWA')]];
+  if (date) ifd0.push([0x0132, 2, ascii(date)]);
+  const exif = [];
+  const t = rat(info.shutter); if (t) exif.push([0x829a, 5, t]);
+  const f = rat(info.aperture, 10); if (f) exif.push([0x829d, 5, f]);
+  if (info.iso > 0) exif.push([0x8827, 3, Math.min(65535, Math.round(info.iso))]);
+  if (date) { exif.push([0x9003, 2, ascii(date)]); exif.push([0x9004, 2, ascii(date)]); }
+  const fl = rat(info.focal, 10); if (fl) exif.push([0x920a, 5, fl]);
+  if (info.lens) exif.push([0xa434, 2, ascii(info.lens)]);
+  ifd0.sort((a, b) => a[0] - b[0]);
+  exif.sort((a, b) => a[0] - b[0]);
+  ifd0.push([0x8769, 4, 0]);                       // ExifIFD pointer, patched below
+  ifd0.sort((a, b) => a[0] - b[0]);
+
+  const bytes = [];
+  const u16 = (v) => bytes.push(v >> 8 & 255, v & 255);
+  const u32 = (v) => bytes.push(v >>> 24 & 255, v >> 16 & 255, v >> 8 & 255, v & 255);
+  const ifdSize = (n) => 2 + n * 12 + 4;
+  const extra = (e) => (e[1] === 2 ? (e[2].length > 4 ? e[2].length : 0) : e[1] === 5 ? 8 : 0);
+  const size0 = ifdSize(ifd0.length) + ifd0.reduce((a, e) => a + extra(e), 0);
+  const exifAt = 8 + size0;
+  function write(entries, at) {
+    let data = at + ifdSize(entries.length);
+    const tail = [];
+    u16(entries.length);
+    for (const [tag, type, v] of entries) {
+      u16(tag); u16(type);
+      if (type === 2) {
+        u32(v.length);
+        if (v.length > 4) { u32(data); tail.push(...v); data += v.length; } else { const b = [...v, 0, 0, 0, 0].slice(0, 4); bytes.push(...b); }
+      } else if (type === 3) { u32(1); u16(v); u16(0); }
+      else if (type === 4) { u32(1); u32(tag === 0x8769 ? exifAt : v); }
+      else if (type === 5) { u32(1); u32(data); data += 8; const r = []; const save = bytes.length; u32(v[0]); u32(v[1]); r.push(...bytes.splice(save, 8)); tail.push(...r); }
+    }
+    u32(0);
+    bytes.push(...tail);
+  }
+  bytes.push(0x4d, 0x4d); u16(42); u32(8);
+  write(ifd0, 8);
+  write(exif, exifAt);
+  const head = [0x45, 0x78, 0x69, 0x66, 0, 0];
+  return new Uint8Array([...head, ...bytes]);
+}
