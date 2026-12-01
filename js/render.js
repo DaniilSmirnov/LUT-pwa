@@ -1,0 +1,324 @@
+// WebGL2 renderer. Pointwise grading is one 33^3 3D LUT (baked in engine.js);
+// the spatial effects of the iOS engine run as shader passes:
+//   prep   : source (mip-mapped) -> low-res (halation highlights, luma)
+//   blurH/V: separable Gaussian on the low-res texture
+//   main   : exposure, halation, LUT, clarity, sharpen, grain, vignette
+// Export renders the full-size image in horizontal tiles and reads them back,
+// so it never needs a full-size canvas (iOS caps canvases at 16.7 MP).
+
+import { N } from './engine.js';
+
+const VS = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+const COMMON = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 v_uv;
+out vec4 o;
+vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 toSRGB(vec3 l) { l = clamp(l, 0.0, 1.0); return mix(12.92 * l, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l)); }
+`;
+
+const PREP_FS = COMMON + `
+uniform sampler2D u_src;
+uniform float u_lod, u_gain, u_store;
+void main() {
+  vec3 c = textureLod(u_src, v_uv, u_lod).rgb;
+  vec3 lin = toLin(c) * u_gain;
+  float hl = clamp(dot(lin, vec3(0.35, 0.55, 0.10)) - 0.62, 0.0, 4.0);
+  float lum = dot(toSRGB(lin), vec3(0.2126, 0.7152, 0.0722));
+  o = vec4(hl * u_store, lum, 0.0, 1.0);
+}`;
+
+const BLUR_FS = COMMON + `
+uniform sampler2D u_tex;
+uniform vec2 u_dir;      // one texel along the blur axis
+uniform float u_sigma;
+void main() {
+  vec4 acc = texture(u_tex, v_uv);
+  float wsum = 1.0;
+  float s2 = 2.0 * u_sigma * u_sigma;
+  for (int i = 1; i <= 24; i++) {
+    float x = float(i);
+    if (x > u_sigma * 3.0) break;
+    float w = exp(-x * x / s2);
+    acc += w * (texture(u_tex, v_uv + u_dir * x) + texture(u_tex, v_uv - u_dir * x));
+    wsum += 2.0 * w;
+  }
+  o = acc / wsum;
+}`;
+
+const MAIN_FS = COMMON + `
+uniform sampler2D u_src, u_blur;
+uniform sampler3D u_lut;
+uniform vec4 u_region;    // tile -> image uv: x0, y0, w, h
+uniform vec2 u_size;      // size of the rendered image in pixels
+uniform vec2 u_srcTexel;
+uniform float u_flip, u_bypass, u_gain, u_halation, u_store, u_clarity, u_sharpen;
+uniform float u_grain, u_grainCell, u_grainMono, u_vignette, u_seed;
+
+uint hash(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v.x ^ v.y ^ v.z;
+}
+float rnd(ivec2 p, uint ch) { return float(hash(uvec3(uvec2(p + 65536), ch + uint(u_seed)))) / 4294967295.0; }
+float vnoise(vec2 p, uint ch) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  ivec2 q = ivec2(i);
+  float a = rnd(q, ch), b = rnd(q + ivec2(1, 0), ch), c = rnd(q + ivec2(0, 1), ch), d = rnd(q + ivec2(1, 1), ch);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+vec3 softLight(vec3 b, vec3 s) {
+  vec3 d = mix(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b), step(0.25, b));
+  return mix(b - (1.0 - 2.0 * s) * b * (1.0 - b), b + (2.0 * s - 1.0) * (d - b), step(0.5, s));
+}
+
+void main() {
+  vec2 t = vec2(v_uv.x, u_flip > 0.5 ? 1.0 - v_uv.y : v_uv.y);
+  vec2 uv = u_region.xy + t * u_region.zw;
+  vec3 src = texture(u_src, uv).rgb;
+  if (u_bypass > 0.5) { o = vec4(src, 1.0); return; }
+
+  vec3 lin = toLin(src) * u_gain;
+  vec4 bl = texture(u_blur, uv);
+  if (u_halation > 0.0) lin += vec3(1.45, 0.28, 0.04) * u_halation * bl.r / u_store;
+  vec3 enc = toSRGB(lin);
+  float scale = float(${N - 1}) / float(${N});
+  vec3 c = texture(u_lut, enc * scale + 0.5 / float(${N})).rgb;
+
+  float y0 = dot(enc, vec3(0.2126, 0.7152, 0.0722));
+  if (u_clarity > 0.0) c += u_clarity * (y0 - bl.g);
+  else if (u_clarity < 0.0) c = mix(c, c + (bl.g - y0), min(0.8, -u_clarity * 0.6));
+  if (u_sharpen > 0.0) {
+    vec3 n = texture(u_src, uv + vec2(u_srcTexel.x, 0.0)).rgb + texture(u_src, uv - vec2(u_srcTexel.x, 0.0)).rgb
+           + texture(u_src, uv + vec2(0.0, u_srcTexel.y)).rgb + texture(u_src, uv - vec2(0.0, u_srcTexel.y)).rgb;
+    float hp = dot(src - n * 0.25, vec3(0.2126, 0.7152, 0.0722));
+    c += u_sharpen * hp;
+  }
+  c = clamp(c, 0.0, 1.0);
+
+  vec2 px = uv * u_size;
+  if (u_grain > 0.0) {
+    vec2 p = px / u_grainCell;
+    float n1 = vnoise(p, 0u);
+    vec3 n = vec3(n1);
+    if (u_grainMono < 0.5) { float n2 = vnoise(p, 1u); n += vec3(0.25, 0.0, -0.25) * n2; }
+    // Cells smaller than a pixel average out: fade the amplitude like a downscale would.
+    float k = u_grain * min(1.0, u_grainCell);
+    c = softLight(c, clamp(n * k + 0.5 - k * 0.5, 0.0, 1.0));
+  }
+  if (u_vignette > 0.0) {
+    float r = length(u_size) * 0.42;
+    float d = length(px - u_size * 0.5);
+    c *= 1.0 - u_vignette * smoothstep(r * 0.4, r * 1.25, d);
+  }
+  o = vec4(c, 1.0);
+}`;
+
+function compile(gl, vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.bindAttribLocation(p, 0, 'a_pos');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name;
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+
+export class Renderer {
+  constructor(canvas) {
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error('WebGL2 недоступен в этом браузере');
+    this.gl = gl;
+    this.canvas = canvas;
+    this.floatRT = !!gl.getExtension('EXT_color_buffer_float');
+    this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.prep = compile(gl, VS, PREP_FS);
+    this.blur = compile(gl, VS, BLUR_FS);
+    this.main = compile(gl, VS, MAIN_FS);
+    const vb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+    this.lut = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_3D, this.lut);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) {
+      gl.texParameteri(gl.TEXTURE_3D, k, v);
+    }
+    this.src = null;
+    this.blurTex = [null, null];
+    this.fbo = gl.createFramebuffer();
+  }
+
+  /** Upload the baked cube (Float32Array, N^3 RGB). */
+  setCube(data) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_3D, this.lut);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, N, N, N, 0, gl.RGB, gl.FLOAT, data);
+  }
+
+  /** Upload the source image (ImageBitmap / canvas / img). */
+  setSource(img, w, h) {
+    const gl = this.gl;
+    if (this.src) gl.deleteTexture(this.src);
+    this.src = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.src);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.w = w; this.h = h;
+    this.blurKey = null;
+  }
+
+  _target(tex, w, h) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.viewport(0, 0, w, h);
+  }
+
+  _tex(w, h, float) {
+    const gl = this.gl;
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    if (float) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  /** Low-res blurred highlights (r) and luma (g); depends only on exposure and image. */
+  _prepare(gain) {
+    const gl = this.gl;
+    const key = `${this.w}x${this.h}@${gain}`;
+    if (this.blurKey === key) return;
+    const minSide = Math.min(this.w, this.h);
+    const sigma = Math.max(4, minSide / 29);
+    const ds = Math.max(1, sigma / 4);
+    const bw = Math.max(1, Math.ceil(this.w / ds)), bh = Math.max(1, Math.ceil(this.h / ds));
+    if (!this.blurTex[0] || this.bw !== bw || this.bh !== bh) {
+      for (const t of this.blurTex) if (t) gl.deleteTexture(t);
+      this.blurTex = [this._tex(bw, bh, this.floatRT), this._tex(bw, bh, this.floatRT)];
+      this.bw = bw; this.bh = bh;
+    }
+    this.store = this.floatRT ? 1 : 0.25;
+    this._target(this.blurTex[0], bw, bh);
+    gl.useProgram(this.prep.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.src);
+    gl.uniform1i(this.prep.u.u_src, 0);
+    gl.uniform1f(this.prep.u.u_lod, Math.max(0, Math.log2(ds) - 0.5));
+    gl.uniform1f(this.prep.u.u_gain, gain);
+    gl.uniform1f(this.prep.u.u_store, this.store);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.useProgram(this.blur.p);
+    gl.uniform1i(this.blur.u.u_tex, 0);
+    gl.uniform1f(this.blur.u.u_sigma, sigma / ds);
+    this._target(this.blurTex[1], bw, bh);
+    gl.bindTexture(gl.TEXTURE_2D, this.blurTex[0]);
+    gl.uniform2f(this.blur.u.u_dir, 1 / bw, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this._target(this.blurTex[0], bw, bh);
+    gl.bindTexture(gl.TEXTURE_2D, this.blurTex[1]);
+    gl.uniform2f(this.blur.u.u_dir, 0, 1 / bh);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.blurKey = key;
+  }
+
+  /**
+   * fx: { exposure, halation, clarity, sharpen, grain, grainSize, grainMono, vignette, bypass }
+   * fullMinSide: the min side of the original photo, so grain size matches the export.
+   */
+  _main(fx, fullMinSide, region, flip, bindTarget) {
+    const gl = this.gl;
+    const gain = Math.pow(2, Math.abs(fx.exposure) > 0.5 ? (fx.exposure * 2) / 100 : 0);
+    this._prepare(gain);
+    bindTarget();
+    gl.useProgram(this.main.p);
+    const u = this.main.u;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.src);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.blurTex[0]);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_3D, this.lut);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.u_src, 0); gl.uniform1i(u.u_blur, 1); gl.uniform1i(u.u_lut, 2);
+    gl.uniform4f(u.u_region, ...region);
+    gl.uniform2f(u.u_size, this.w, this.h);
+    gl.uniform2f(u.u_srcTexel, 1 / this.w, 1 / this.h);
+    gl.uniform1f(u.u_flip, flip ? 1 : 0);
+    gl.uniform1f(u.u_bypass, fx.bypass ? 1 : 0);
+    gl.uniform1f(u.u_gain, gain);
+    gl.uniform1f(u.u_store, this.store);
+    gl.uniform1f(u.u_halation, fx.halation > 0.5 ? (fx.halation / 100) * 1.15 : 0);
+    gl.uniform1f(u.u_clarity, Math.abs(fx.clarity) > 0.5 ? (fx.clarity / 100) * 0.9 : 0);
+    gl.uniform1f(u.u_sharpen, fx.sharpen > 0.5 ? (fx.sharpen / 100) * 1.6 : 0);
+    const size = fx.grainSize;
+    const cellFull = Math.max(1, fullMinSide / 1800) * (0.7 + size * 0.6);
+    const cell = cellFull * Math.min(this.w, this.h) / fullMinSide;
+    gl.uniform1f(u.u_grain, fx.grain > 0.5 ? (fx.grain / 100) * size * 0.55 : 0);
+    gl.uniform1f(u.u_grainCell, cell);
+    gl.uniform1f(u.u_grainMono, fx.grainMono ? 1 : 0);
+    gl.uniform1f(u.u_seed, 7);
+    gl.uniform1f(u.u_vignette, fx.vignette > 0.5 ? (fx.vignette / 100) * 0.85 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** Draw the whole image into the canvas (canvas size = image size). */
+  draw(fx, fullMinSide) {
+    const gl = this.gl;
+    if (this.canvas.width !== this.w || this.canvas.height !== this.h) {
+      this.canvas.width = this.w; this.canvas.height = this.h;
+    }
+    this._main(fx, fullMinSide, [0, 0, 1, 1], true, () => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.w, this.h);
+    });
+  }
+
+  /** Render the source at full size in tiles; returns RGBA rows, top first. */
+  readFull(fx, onProgress) {
+    const gl = this.gl;
+    const w = this.w, h = this.h;
+    const out = new Uint8Array(w * h * 4);
+    const tileH = Math.max(1, Math.min(h, Math.floor((8 << 20) / w)));
+    const tile = this._tex(w, tileH, false);
+    for (let y = 0; y < h; y += tileH) {
+      const th = Math.min(tileH, h - y);
+      // A tile of th rows maps to image rows y .. y+th (uv measured from the top).
+      this._main(fx, Math.min(w, h), [0, y / h, 1, th / h], false, () => this._target(tile, w, th));
+      gl.readPixels(0, 0, w, th, gl.RGBA, gl.UNSIGNED_BYTE, out.subarray(y * w * 4, (y + th) * w * 4));
+      onProgress?.((y + th) / h);
+    }
+    gl.deleteTexture(tile);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return out;
+  }
+}

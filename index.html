@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Плёнка</title>
+<meta name="description" content="Плёночные пресеты (Film Sims и SpektraFilm из A6400 Sync) для любых JPG. Работает офлайн.">
+<meta name="theme-color" content="#0e0d0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Плёнка">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="bar">
+  <label class="btn ghost" title="Открыть фото">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+    <span>Открыть</span>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg" multiple hidden>
+  </label>
+  <div class="title" id="title">Плёнка</div>
+  <button class="btn accent" id="export" disabled>Экспорт</button>
+</header>
+
+<main id="stage" class="stage">
+  <canvas id="view" hidden></canvas>
+  <div id="badge" class="badge" hidden>ОРИГИНАЛ</div>
+  <label id="empty" class="empty">
+    <div class="frame">
+      <div class="perf"></div>
+      <div class="empty-text">
+        <strong>Выберите JPG</strong>
+        <span>или перетащите сюда. Фото не покидают телефон.</span>
+      </div>
+      <div class="perf"></div>
+    </div>
+    <input id="file2" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg" multiple hidden>
+  </label>
+  <div id="busy" class="busy" hidden><div class="spin"></div><span id="busyText">Открываю…</span></div>
+</main>
+
+<nav id="strip" class="strip" hidden></nav>
+
+<section id="panel" class="panel" hidden>
+  <div id="looks" class="looks" role="listbox" aria-label="Пресеты"></div>
+  <div id="papers" class="papers" hidden></div>
+  <div class="tabs" role="tablist">
+    <button data-tab="film" class="on">Плёнка</button>
+    <button data-tab="light">Свет</button>
+    <button data-tab="color">Цвет</button>
+    <button data-tab="detail">Детали</button>
+  </div>
+  <div id="sliders" class="sliders"></div>
+  <div class="actions">
+    <button class="btn ghost" id="reset">Сброс</button>
+    <button class="btn ghost" id="save">Сохранить пресет</button>
+    <button class="btn ghost" id="exportAll" hidden>Экспорт всех</button>
+  </div>
+</section>
+
+<dialog id="done" class="sheet">
+  <div class="sheet-body">
+    <strong id="doneTitle">Готово</strong>
+    <span id="doneText"></span>
+    <div class="sheet-actions">
+      <button class="btn accent" id="share">Сохранить в «Фото»</button>
+      <button class="btn ghost" id="download">Скачать</button>
+      <button class="btn ghost" id="close">Закрыть</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
