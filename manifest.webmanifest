@@ -16,6 +16,6 @@
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "file_handlers": [
-    { "action": "./", "accept": { "image/jpeg": [".jpg", ".jpeg"] } }
+    { "action": "./", "accept": { "image/jpeg": [".jpg", ".jpeg"], "image/x-sony-arw": [".arw"], "image/x-adobe-dng": [".dng"] } }
   ]
 }

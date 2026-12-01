@@ -179,21 +179,61 @@ export class Renderer {
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, N, N, N, 0, gl.RGB, gl.FLOAT, data);
   }
 
-  /** Upload the source image (ImageBitmap / canvas / img). */
-  setSource(img, w, h) {
+  _srcTex(mips) {
     const gl = this.gl;
-    if (this.src) gl.deleteTexture(this.src);
-    this.src = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.src);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    return t;
+  }
+
+  /**
+   * The on-screen image (ImageBitmap / canvas / img, at most a few MP). It is
+   * mip-mapped and also feeds the low-res blur used by halation and clarity,
+   * for the preview and for the full-size export alike.
+   */
+  setPreview(img, w, h) {
+    const gl = this.gl;
+    this.dropExportSource();
+    if (this.prepSrc) gl.deleteTexture(this.prepSrc);
+    this.prepSrc = this._srcTex(true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.src = this.prepSrc;
+    this.pw = w; this.ph = h;
     this.w = w; this.h = h;
     this.blurKey = null;
+  }
+
+  /**
+   * The full-size image for an export: an image element / bitmap (8-bit), or
+   * { half: Uint16Array } with sRGB-encoded half-float RGB (RAW, 16-bit path).
+   */
+  setExportSource(img, w, h) {
+    const gl = this.gl;
+    this.dropExportSource();
+    this.exportSrc = this._srcTex(false);
+    if (img.half) {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.HALF_FLOAT, img.half);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    }
+    this.src = this.exportSrc;
+    this.w = w; this.h = h;
+  }
+
+  dropExportSource() {
+    if (!this.exportSrc) return;
+    this.gl.deleteTexture(this.exportSrc);
+    this.exportSrc = null;
+    this.src = this.prepSrc;
+    this.w = this.pw; this.h = this.ph;
   }
 
   _target(tex, w, h) {
@@ -219,7 +259,7 @@ export class Renderer {
   /** Low-res blurred highlights (r) and luma (g); depends only on exposure and image. */
   _prepare(gain) {
     const gl = this.gl;
-    const key = `${this.w}x${this.h}@${gain}`;
+    const key = `${this.w}x${this.h}@${gain}@${this.pw}`;
     if (this.blurKey === key) return;
     const minSide = Math.min(this.w, this.h);
     const sigma = Math.max(4, minSide / 29);
@@ -234,9 +274,10 @@ export class Renderer {
     this._target(this.blurTex[0], bw, bh);
     gl.useProgram(this.prep.p);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.src);
+    gl.bindTexture(gl.TEXTURE_2D, this.prepSrc);
     gl.uniform1i(this.prep.u.u_src, 0);
-    gl.uniform1f(this.prep.u.u_lod, Math.max(0, Math.log2(ds) - 0.5));
+    // The blur source is the preview: ds is in output pixels, scale it to preview pixels.
+    gl.uniform1f(this.prep.u.u_lod, Math.max(0, Math.log2(ds * this.pw / this.w) - 0.5));
     gl.uniform1f(this.prep.u.u_gain, gain);
     gl.uniform1f(this.prep.u.u_store, this.store);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
