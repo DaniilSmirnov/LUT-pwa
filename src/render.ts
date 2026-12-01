@@ -6,7 +6,31 @@
 // Export renders the full-size image in horizontal tiles and reads them back,
 // so it never needs a full-size canvas (iOS caps canvases at 16.7 MP).
 
-import { N } from './engine.js';
+import { N, type Cube } from './engine.ts';
+
+/** Per-render parameters of the spatial effects (slider values, 0..100 or -100..100). */
+export interface Fx {
+  exposure: number;
+  halation: number;
+  clarity: number;
+  sharpen: number;
+  grain: number;
+  grainSize: number;
+  grainMono: boolean;
+  vignette: number;
+  bypass: boolean;
+}
+
+/** What the browser can upload as an 8-bit texture. */
+export type ImageSource = TexImageSource;
+
+/** A full-size RAW frame: sRGB-encoded half floats, RGB interleaved. */
+export interface HalfImage { half: Uint16Array }
+
+interface Program {
+  p: WebGLProgram;
+  u: Record<string, WebGLUniformLocation | null>;
+}
 
 const VS = `#version 300 es
 in vec2 a_pos;
@@ -122,29 +146,55 @@ void main() {
   o = vec4(c, 1.0);
 }`;
 
-function compile(gl, vs, fs) {
+function compile(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
   const p = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-    const s = gl.createShader(type);
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+    const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader compile failed');
     gl.attachShader(p, s);
   }
   gl.bindAttribLocation(p, 0, 'a_pos');
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-  const u = {};
-  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'program link failed');
+  const u: Program['u'] = {};
+  const n: number = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) {
-    const name = gl.getActiveUniform(p, i).name;
+    const name = gl.getActiveUniform(p, i)!.name;
     u[name] = gl.getUniformLocation(p, name);
   }
   return { p, u };
 }
 
 export class Renderer {
-  constructor(canvas) {
+  readonly gl: WebGL2RenderingContext;
+  readonly canvas: HTMLCanvasElement;
+  /** EXT_color_buffer_float: the blur targets can be half float. */
+  readonly floatRT: boolean;
+  readonly maxTex: number;
+  private readonly prep: Program;
+  private readonly blur: Program;
+  private readonly main: Program;
+  private readonly lut: WebGLTexture;
+  private readonly fbo: WebGLFramebuffer;
+  /** The texture the main pass reads: the preview or the export source. */
+  private src: WebGLTexture | null = null;
+  private prepSrc: WebGLTexture | null = null;
+  private exportSrc: WebGLTexture | null = null;
+  private blurTex: [WebGLTexture | null, WebGLTexture | null] = [null, null];
+  private blurKey: string | null = null;
+  private bw = 0;
+  private bh = 0;
+  private store = 1;
+  /** Preview size. */
+  private pw = 0;
+  private ph = 0;
+  /** Size of the image being rendered (preview or export source). */
+  w = 0;
+  h = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error('WebGL2 недоступен в этом браузере');
     this.gl = gl;
@@ -167,19 +217,17 @@ export class Renderer {
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) {
       gl.texParameteri(gl.TEXTURE_3D, k, v);
     }
-    this.src = null;
-    this.blurTex = [null, null];
     this.fbo = gl.createFramebuffer();
   }
 
   /** Upload the baked cube (Float32Array, N^3 RGB). */
-  setCube(data) {
+  setCube(data: Cube): void {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_3D, this.lut);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, N, N, N, 0, gl.RGB, gl.FLOAT, data);
   }
 
-  _srcTex(mips) {
+  private _srcTex(mips: boolean): WebGLTexture {
     const gl = this.gl;
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -196,7 +244,7 @@ export class Renderer {
    * mip-mapped and also feeds the low-res blur used by halation and clarity,
    * for the preview and for the full-size export alike.
    */
-  setPreview(img, w, h) {
+  setPreview(img: ImageSource, w: number, h: number): void {
     const gl = this.gl;
     this.dropExportSource();
     if (this.prepSrc) gl.deleteTexture(this.prepSrc);
@@ -213,11 +261,11 @@ export class Renderer {
    * The full-size image for an export: an image element / bitmap (8-bit), or
    * { half: Uint16Array } with sRGB-encoded half-float RGB (RAW, 16-bit path).
    */
-  setExportSource(img, w, h) {
+  setExportSource(img: ImageSource | HalfImage, w: number, h: number): void {
     const gl = this.gl;
     this.dropExportSource();
     this.exportSrc = this._srcTex(false);
-    if (img.half) {
+    if ('half' in img) {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.HALF_FLOAT, img.half);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -228,7 +276,7 @@ export class Renderer {
     this.w = w; this.h = h;
   }
 
-  dropExportSource() {
+  dropExportSource(): void {
     if (!this.exportSrc) return;
     this.gl.deleteTexture(this.exportSrc);
     this.exportSrc = null;
@@ -236,14 +284,14 @@ export class Renderer {
     this.w = this.pw; this.h = this.ph;
   }
 
-  _target(tex, w, h) {
+  private _target(tex: WebGLTexture | null, w: number, h: number): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.viewport(0, 0, w, h);
   }
 
-  _tex(w, h, float) {
+  private _tex(w: number, h: number, float: boolean): WebGLTexture {
     const gl = this.gl;
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -257,7 +305,7 @@ export class Renderer {
   }
 
   /** Low-res blurred highlights (r) and luma (g); depends only on exposure and image. */
-  _prepare(gain) {
+  private _prepare(gain: number): void {
     const gl = this.gl;
     const key = `${this.w}x${this.h}@${gain}@${this.pw}`;
     if (this.blurKey === key) return;
@@ -299,7 +347,7 @@ export class Renderer {
    * fx: { exposure, halation, clarity, sharpen, grain, grainSize, grainMono, vignette, bypass }
    * fullMinSide: the min side of the original photo, so grain size matches the export.
    */
-  _main(fx, fullMinSide, region, flip, bindTarget) {
+  private _main(fx: Fx, fullMinSide: number, region: [number, number, number, number], flip: boolean, bindTarget: () => void): void {
     const gl = this.gl;
     const gain = Math.pow(2, Math.abs(fx.exposure) > 0.5 ? (fx.exposure * 2) / 100 : 0);
     this._prepare(gain);
@@ -333,7 +381,7 @@ export class Renderer {
   }
 
   /** Draw the whole image into the canvas (canvas size = image size). */
-  draw(fx, fullMinSide) {
+  draw(fx: Fx, fullMinSide: number): void {
     const gl = this.gl;
     if (this.canvas.width !== this.w || this.canvas.height !== this.h) {
       this.canvas.width = this.w; this.canvas.height = this.h;
@@ -345,7 +393,7 @@ export class Renderer {
   }
 
   /** Render the source at full size in tiles; returns RGBA rows, top first. */
-  readFull(fx, onProgress) {
+  readFull(fx: Fx, onProgress?: (done: number) => void): Uint8Array {
     const gl = this.gl;
     const w = this.w, h = this.h;
     const out = new Uint8Array(w * h * 4);

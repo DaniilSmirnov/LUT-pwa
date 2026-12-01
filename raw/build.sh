@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds vendor/libraw.{js,wasm} from LibRaw with Emscripten.
+# Builds public/vendor/libraw.{js,wasm} from LibRaw with Emscripten.
 # usage: raw/build.sh [libraw-tag]   (needs emcc on PATH, e.g. `source emsdk_env.sh`)
 set -euo pipefail
 TAG=${1:-0.21.4}
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=$HERE/../vendor
+OUT=$HERE/../public/vendor
 WORK=${WORK:-$(mktemp -d)}
 [ -d "$WORK/LibRaw" ] || git clone -q --depth 1 --branch "$TAG" https://github.com/LibRaw/LibRaw.git "$WORK/LibRaw"
 cd "$WORK/LibRaw"

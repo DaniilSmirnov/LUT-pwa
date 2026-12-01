@@ -42,16 +42,43 @@ iPhone на экран «Домой». Фото никуда не отправл
 
 ## Как устроено
 
+Код на TypeScript, сборка через Vite. В `public/` лежит всё, что копируется
+как есть: таблицы, иконки, манифест, LibRaw и JPEG-кодер.
+
 | Файл | Что делает |
 | --- | --- |
-| `js/engine.js` | Модель пресета, плёнки, бумаги и запекание 33³ куба (порт `LookModel.swift` / `LookEngine.swift`) |
-| `js/render.js` | WebGL2: 3D LUT, ореол и чёткость через размытие в низком разрешении, зерно, резкость, виньетка. Экспорт рендерится полосами, без полноразмерного canvas |
-| `js/exif.js` | Перенос EXIF, ориентация сбрасывается в 1 |
-| `js/encode-worker.js` | JPEG-кодер в воркере для фото больше 16,7 Мп (лимит canvas в iOS Safari) |
-| `looks/*.lut` | Film Sims, плёнки и Polaroid: uint16 RGB, 33³, красный быстрее всех |
-| `js/raw-worker.js` | RAW через LibRaw: превью 8 бит, экспорт в half float |
-| `raw/` | Обёртка над LibRaw и `build.sh` для сборки `vendor/libraw.{js,wasm}` |
-| `sw.js` | Офлайн-кэш всего приложения (~7 МБ) |
+| `src/main.ts` | Интерфейс: открытие фото, пресеты, ползунки, экспорт |
+| `src/engine.ts` | Модель пресета, плёнки, бумаги и запекание 33³ куба (порт `LookModel.swift` / `LookEngine.swift`) |
+| `src/render.ts` | WebGL2: 3D LUT, ореол и чёткость через размытие в низком разрешении, зерно, резкость, виньетка. Экспорт рендерится полосами, без полноразмерного canvas |
+| `src/exif.ts` | Перенос EXIF, ориентация сбрасывается в 1; EXIF для RAW из метаданных LibRaw |
+| `src/shared.ts` | Типы сообщений между страницей и воркерами |
+| `src/workers/raw-worker.ts` | RAW через LibRaw: превью 8 бит, экспорт в half float |
+| `src/workers/encode-worker.ts` | JPEG-кодер в воркере для фото больше 16,7 Мп (лимит canvas в iOS Safari) |
+| `src/sw.ts` | Офлайн-кэш всего приложения (~7 МБ). Список файлов и версия кэша подставляются при сборке |
+| `public/looks/*.lut` | Film Sims, плёнки и Polaroid: uint16 RGB, 33³, красный быстрее всех |
+| `raw/` | Обёртка над LibRaw и `build.sh` для сборки `public/vendor/libraw.{js,wasm}` |
+
+Воркеры остаются классическими скриптами: они подключают `public/vendor/*.js`
+через `importScripts`.
+
+### Разработка
+
+Нужен Node 20.19+ (в CI 22).
+
+```sh
+npm ci
+npm run dev        # дев-сервер с горячей перезагрузкой, без service worker
+npm run build      # проверка типов (tsc -b) и сборка в dist/
+npm run preview    # раздать dist/ локально
+```
+
+Деплой на GitHub Pages идёт из `.github/workflows/pages.yml` при пуше в
+`main`: `npm ci`, `npm run build`, публикуется `dist/`. На каждый PR
+`.github/workflows/ci.yml` проверяет типы и сборку.
+
+Поднимать версию кэша вручную больше не нужно: сборка кладёт в `sw.js`
+список всех файлов и хэш их содержимого, так что любой релиз с изменениями
+получает новый кэш.
 
 Пересобрать таблицы (Film Sims из bionz-x-research плюс `tools/extra_looks.py`):
 
@@ -59,17 +86,11 @@ iPhone на экран «Домой». Фото никуда не отправл
 python3 tools/gen_looks.py ~/path/to/bionz-x-research
 ```
 
-После изменения файлов приложения поднимите `VERSION` в `sw.js`, иначе
-установленные копии останутся на старом кэше.
-
 Проверка в headless Chromium (открывает фото, переключает пресеты, экспортирует):
 
 ```sh
-node tools/smoke.mjs photo.jpg /tmp/plenka-smoke
+npm run build && node tools/smoke.mjs photo.jpg /tmp/plenka-smoke
 ```
-
-Локальный запуск: любой статический сервер, например `python3 -m http.server`,
-и `http://localhost:8000/`.
 
 Пересобрать LibRaw (нужен Emscripten, проверено на 4.0.10):
 
@@ -80,9 +101,9 @@ raw/build.sh 0.21.4
 
 ## Лицензии
 
-`vendor/jpeg-encoder.js` взят из jpeg-js 0.4.4 (BSD-3-Clause, см.
-`vendor/jpeg-encoder.LICENSE`).
+`public/vendor/jpeg-encoder.js` взят из jpeg-js 0.4.4 (BSD-3-Clause, см.
+`public/vendor/jpeg-encoder.LICENSE`).
 
-`vendor/libraw.{js,wasm}` собраны из LibRaw 0.21.4 без изменений исходников
-(LGPL-2.1 или CDDL-1.0, см. `vendor/libraw.LICENSE.*`). Как пересобрать,
+`public/vendor/libraw.{js,wasm}` собраны из LibRaw 0.21.4 без изменений исходников
+(LGPL-2.1 или CDDL-1.0, см. `public/vendor/libraw.LICENSE.*`). Как пересобрать,
 описано выше в `raw/build.sh`.

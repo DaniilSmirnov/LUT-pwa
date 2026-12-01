@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 repo = Path(sys.argv[1]).resolve()
-out = Path(__file__).resolve().parents[1] / "looks"
+out = Path(__file__).resolve().parents[1] / "public" / "looks"
 sys.path[:0] = [str(repo / "mods/film_sims"), str(repo / "apps/lut-converter"), str(Path(__file__).resolve().parent)]
 import film_recipes_3d as f  # noqa: E402
 from extra_looks import EXTRA, IDS  # noqa: E402

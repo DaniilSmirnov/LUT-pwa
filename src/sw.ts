@@ -1,0 +1,29 @@
+// Offline cache: the whole app (≈7 MB: the look tables and the LibRaw wasm) is
+// precached on install and served cache-first. The file list and the cache
+// version are filled in at build time (vite.config.ts, plugin `service-worker`):
+// the version is a hash of every precached file, so each release that changes
+// anything gets a fresh cache and old ones are dropped on activate.
+
+declare const __PRECACHE__: string[];
+declare const __VERSION__: string;
+
+const sw = self as unknown as ServiceWorkerGlobalScope;
+const CACHE = `plenka-${__VERSION__}`;
+const FILES = ['./', ...__PRECACHE__];
+
+sw.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => sw.skipWaiting()));
+});
+
+sw.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('plenka-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => sw.clients.claim()));
+});
+
+sw.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
+});
+
+export {};
