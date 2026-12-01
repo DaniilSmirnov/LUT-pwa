@@ -35,7 +35,7 @@ await page.setInputFiles('#file', photo);
 await page.waitForSelector('#view:not([hidden])');
 await page.waitForTimeout(500);
 await page.screenshot({ path: join(outDir, 'original.png') });
-for (const key of ['sim:classic-chrome', 'stock:portra_400', 'sim:acros']) {
+for (const key of ['sim:classic-chrome', 'stock:portra_400', 'sim:acros', 'sim:kodachrome-64', 'sim:polaroid-600']) {
   await page.click(`[data-key="${key}"]`);
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(outDir, `${key.replace(':', '-')}.png`) });

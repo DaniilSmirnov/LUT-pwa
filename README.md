@@ -9,6 +9,12 @@ iPhone на экран «Домой». Фото никуда не отправл
 - **13 Film Sims** (Classic Chrome, Classic Neg, Portra 400, Acros, Velvia…):
   те же 33³ таблицы, что в iOS-приложении и в моде камеры, запечённые из
   `mods/film_sims/film_recipes_3d.py` в bionz-x-research.
+- **11 плёнок** (Portra 800, Ultramax 400, ColorPlus 200, Ektachrome E100,
+  Kodachrome 64, Tri-X 400, Superia 400, Fujicolor C200, Provia 100F,
+  CineStill 50D, Delta 3200) и **5 Polaroid** (600, SX-70, i-Type, 600 B&W,
+  просроченный картридж). Это наши собственные рецепты в
+  `tools/extra_looks.py`, подобранные вручную по описаниям плёнок; ничего не
+  взято из сторонних LUT-паков.
 - **9 плёнок SpektraFilm** (Portra 400/160, Gold 200, Ektar 100, Vision3 250D,
   CineStill 800T, Pro 400H, Velvia 50, HP5) и 4 печатные бумаги: порт
   `LookEngine.swift`, формулы совпадают один в один.
@@ -36,10 +42,10 @@ iPhone на экран «Домой». Фото никуда не отправл
 | `js/render.js` | WebGL2: 3D LUT, ореол и чёткость через размытие в низком разрешении, зерно, резкость, виньетка. Экспорт рендерится полосами, без полноразмерного canvas |
 | `js/exif.js` | Перенос EXIF, ориентация сбрасывается в 1 |
 | `js/encode-worker.js` | JPEG-кодер в воркере для фото больше 16,7 Мп (лимит canvas в iOS Safari) |
-| `looks/*.lut` | Film Sims: uint16 RGB, 33³, красный быстрее всех |
-| `sw.js` | Офлайн-кэш всего приложения (~3 МБ) |
+| `looks/*.lut` | Film Sims, плёнки и Polaroid: uint16 RGB, 33³, красный быстрее всех |
+| `sw.js` | Офлайн-кэш всего приложения (~6,5 МБ) |
 
-Пересобрать таблицы Film Sims из bionz-x-research:
+Пересобрать таблицы (Film Sims из bionz-x-research плюс `tools/extra_looks.py`):
 
 ```sh
 python3 tools/gen_looks.py ~/path/to/bionz-x-research
