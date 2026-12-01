@@ -228,7 +228,7 @@ function storePresets(list) {
 function lookCatalog() {
   const items = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
   for (const p of loadPresets()) items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
-  for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.name, group: 'Film Sims', settings: filmSimSettings(l.id) });
+  for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.group === 'Polaroid' ? l.name.replace(/^Polaroid /, '') : l.name, group: l.group || 'Film Sims', settings: filmSimSettings(l.id) });
   for (const s of STOCKS) {
     if (s.id !== 'neutral') items.push({ key: `stock:${s.id}`, name: s.name.replace(/^(Kodak|Fuji|Fujichrome|Ilford) /, ''), group: 'SpektraFilm', settings: stockDefaults(s.id) });
   }

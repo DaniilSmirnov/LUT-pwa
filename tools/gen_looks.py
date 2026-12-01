@@ -6,6 +6,9 @@ green, then blue (the layout of a WebGL 3D texture), plus looks.json.
 Same recipes and grid as apps/ios-a6400sync/tools/gen_looks.py, so the web app
 and the iOS app render a Film Sim identically (up to 16-bit quantisation).
 
+Our own extra films and Polaroid instant film (tools/extra_looks.py) are baked
+the same way, in their own groups; see that file for how they were made.
+
 usage: python3 tools/gen_looks.py <path to bionz-x-research checkout>
 """
 import json
@@ -16,21 +19,24 @@ import numpy as np
 
 repo = Path(sys.argv[1]).resolve()
 out = Path(__file__).resolve().parents[1] / "looks"
-sys.path[:0] = [str(repo / "mods/film_sims"), str(repo / "apps/lut-converter")]
+sys.path[:0] = [str(repo / "mods/film_sims"), str(repo / "apps/lut-converter"), str(Path(__file__).resolve().parent)]
 import film_recipes_3d as f  # noqa: E402
+from extra_looks import EXTRA, IDS  # noqa: E402
 
 N = 33
 ax = np.linspace(0.0, 1.0, N)
 b, g, r = np.meshgrid(ax, ax, ax, indexing="ij")          # r varies fastest
 grid = np.stack([r, g, b], axis=-1)
+entries = [("Film Sims", f.RECIPES_3D[n], (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+           for n in f.list_recipes_3d() if not n.startswith("Stock")] + list(EXTRA)
 looks = []
-for name in f.list_recipes_3d():
-    if name.startswith("Stock"):
-        continue
-    rgb = np.clip(f.evaluate_recipe_3d(grid, f.RECIPES_3D[name]), 0.0, 1.0)
+for group, recipe, lift, gain in entries:
+    rgb = np.clip(f.evaluate_recipe_3d(grid, recipe), 0.0, 1.0)
+    lift, gain = np.array(lift), np.array(gain)
+    rgb = np.clip(lift + (gain - lift) * rgb, 0.0, 1.0)
     q = np.round(rgb * 65535.0).astype("<u2")
-    lid = name.lower().replace(" ", "-")
+    lid = IDS.get(recipe.name) or recipe.name.lower().replace("&", "").replace(" ", "-")
     (out / f"{lid}.lut").write_bytes(q.tobytes())
-    looks.append({"id": lid, "name": name, "size": N, "mono": bool(f.RECIPES_3D[name].monochrome)})
+    looks.append({"id": lid, "name": recipe.name, "group": group, "size": N, "mono": bool(recipe.monochrome)})
 (out / "looks.json").write_text(json.dumps(looks, indent=1, ensure_ascii=False) + "\n")
 print(len(looks), "looks ->", out)
