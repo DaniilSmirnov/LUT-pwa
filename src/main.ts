@@ -1,9 +1,11 @@
 import {
   SLIDERS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
   loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName,
-} from './engine.js';
-import { Renderer } from './render.js';
-import { readExif, withExif, buildExif } from './exif.js';
+  type Settings, type Tab, type Cube,
+} from './engine.ts';
+import { Renderer, type Fx } from './render.ts';
+import { readExif, withExif, buildExif } from './exif.ts';
+import type { RawMode, RawRequest, RawResponse, RawResult, EncodeRequest, EncodeResponse } from './shared.ts';
 
 const PREVIEW_MAX = 2048;
 const THUMB = 136;
@@ -11,49 +13,99 @@ const CANVAS_LIMIT = 16_777_216;       // iOS Safari canvas area limit
 const QUALITY = 0.93;
 const PRESETS_KEY = 'film-pwa.presets.v1';
 const RAW_RE = /\.(arw|srf|sr2|dng|cr2|cr3|crw|nef|nrw|raf|orf|rw2|pef|srw|x3f|3fr|iiq|erf|kdc|mrw|mos)$/i;
-const isRaw = (f) => RAW_RE.test(f.name);
+const isRaw = (f: File): boolean => RAW_RE.test(f.name);
+/** vendor/ (LibRaw, the JPEG encoder) as an absolute URL, for the workers. */
+const VENDOR = new URL('vendor/', document.baseURI).href;
 
-const $ = (id) => document.getElementById(id);
-const view = $('view');
-let renderer;
+/** An element of index.html; they all exist, so a miss is a bug. */
+function $<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} не найден`);
+  return el as T;
+}
+const view = $<HTMLCanvasElement>('view');
+let renderer: Renderer;
 try {
   renderer = new Renderer(view);
 } catch (e) {
-  document.body.innerHTML = `<p style="padding:24px">Не получилось запустить WebGL2: ${e.message}</p>`;
+  document.body.innerHTML = `<p style="padding:24px">Не получилось запустить WebGL2: ${e instanceof Error ? e.message : e}</p>`;
   throw e;
 }
 
-const state = {
-  photos: [],            // { name, file, exif, w, h, preview (canvas), thumb (url) }
+/** Something drawImage / texImage2D take: a decoded photo or a canvas. */
+type Picture = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+
+interface Photo {
+  name: string;
+  file: File;
+  exif: Uint8Array | null;
+  /** Full size of the original (RAW: of the full decode). */
+  w: number;
+  h: number;
+  /** Downscaled copy for the screen, at most PREVIEW_MAX on the long side. */
+  preview: HTMLCanvasElement;
+  /** data: URL of a tiny JPEG for the strip and the backdrop. */
+  thumb: string;
+  raw?: boolean;
+}
+
+interface Look {
+  key: string;
+  name: string;
+  group: string;
+  settings: Settings;
+  /** Id of a user preset. */
+  mine?: string;
+}
+
+interface UserPreset { id: string; name: string; settings: Settings }
+
+interface State {
+  photos: Photo[];
+  current: number;
+  settings: Settings;
+  tab: Tab;
+  selectedLook: string;
+  cubeKey: string | null;
+  bypass: boolean;
+  /** Files from the last export. */
+  results: File[];
+  /** The GL context belongs to the export while true. */
+  exporting: boolean;
+}
+
+const state: State = {
+  photos: [],
   current: -1,
   settings: neutralSettings(),
   tab: 'film',
   selectedLook: 'none',
   cubeKey: null,
   bypass: false,
-  results: [],           // File[] from the last export
-  exporting: false,      // the GL context belongs to the export while true
+  results: [],
+  exporting: false,
 };
 
 // ---------- helpers ----------
 
-function toast(text, ms = 2600) {
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function toast(text: string, ms = 2600): void {
   const t = $('toast');
   t.textContent = text;
   t.hidden = false;
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => { t.hidden = true; }, ms);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-function busy(text) {
+function busy(text: string | null): void {
   $('busy').hidden = !text;
   if (text) $('busyText').textContent = text;
 }
 
-const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 /** Decodes a file with EXIF orientation applied. Returns an ImageBitmap or <img>. */
-async function decode(file) {
+async function decode(file: File): Promise<ImageBitmap | HTMLImageElement> {
   try {
     return await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
@@ -68,16 +120,17 @@ async function decode(file) {
     }
   }
 }
-const dims = (img) => [img.naturalWidth || img.width, img.naturalHeight || img.height];
-const release = (img) => img.close?.();
+const dims = (img: Picture): [number, number] =>
+  img instanceof HTMLImageElement ? [img.naturalWidth, img.naturalHeight] : [img.width, img.height];
+const release = (img: Picture): void => { if (img instanceof ImageBitmap) img.close(); };
 
-function scaledCanvas(img, maxSide) {
+function scaledCanvas(img: Picture, maxSide: number): HTMLCanvasElement {
   const [w, h] = dims(img);
   const k = Math.min(1, maxSide / Math.max(w, h));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w * k));
   c.height = Math.max(1, Math.round(h * k));
-  const g = c.getContext('2d');
+  const g = c.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   g.drawImage(img, 0, 0, c.width, c.height);
   return c;
@@ -85,32 +138,35 @@ function scaledCanvas(img, maxSide) {
 
 // ---------- RAW ----------
 
-let rawWorker;
+let rawWorker: Worker | null = null;
 let rawSeq = 0;
-const rawPending = new Map();
+const rawPending = new Map<number, { resolve: (r: RawResult) => void; reject: (e: Error) => void }>();
 /** mode 'preview' -> { w, h, info, data: RGBA8 }, 'full' -> { w, h, info, data: half-float RGB } */
-function rawDecode(buf, mode) {
+function rawDecode(buf: ArrayBuffer, mode: RawMode): Promise<RawResult> {
   if (!rawWorker) {
-    rawWorker = new Worker('js/raw-worker.js');
-    rawWorker.onmessage = ({ data }) => {
+    rawWorker = new Worker(new URL('./workers/raw-worker.ts', import.meta.url));
+    rawWorker.onmessage = ({ data }: MessageEvent<RawResponse>) => {
       const p = rawPending.get(data.id);
       rawPending.delete(data.id);
+      if (!p) return;
       if (data.ok) p.resolve(data); else p.reject(new Error(data.error));
     };
     rawWorker.onerror = (e) => { for (const p of rawPending.values()) p.reject(new Error(e.message || 'RAW-декодер упал')); rawPending.clear(); rawWorker = null; };
   }
   const id = ++rawSeq;
+  const w = rawWorker;
   return new Promise((resolve, reject) => {
     rawPending.set(id, { resolve, reject });
-    rawWorker.postMessage({ id, buf, mode }, [buf]);
+    const msg: RawRequest = { id, buf, mode, vendor: VENDOR };
+    w.postMessage(msg, [buf]);
   });
 }
 
-async function openRaw(file) {
+async function openRaw(file: File): Promise<Omit<Photo, 'name' | 'file' | 'thumb'>> {
   const r = await rawDecode(await file.arrayBuffer(), 'preview');
   const c = document.createElement('canvas');
   c.width = r.w; c.height = r.h;
-  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h), 0, 0);
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h), 0, 0);
   const preview = r.w > PREVIEW_MAX || r.h > PREVIEW_MAX ? scaledCanvas(c, Math.min(PREVIEW_MAX, renderer.maxTex)) : c;
   // The preview is decoded at half size; the export is full size.
   return { preview, w: r.w * 2, h: r.h * 2, exif: buildExif(r.info), raw: true };
@@ -118,12 +174,12 @@ async function openRaw(file) {
 
 // ---------- cube ----------
 
-async function cubeFor(s) {
+async function cubeFor(s: Settings): Promise<Cube> {
   const sim = s.base.kind === 'sim' ? await simTable(s.base.id) : null;
   return bakeCube(s, sim);
 }
 
-async function syncCube() {
+async function syncCube(): Promise<void> {
   const k = cubeKey(state.settings);
   if (k === state.cubeKey) return;
   const s = state.settings;
@@ -133,7 +189,7 @@ async function syncCube() {
   state.cubeKey = k;
 }
 
-function fx(s = state.settings, bypass = false) {
+function fx(s: Settings = state.settings, bypass = false): Fx {
   const g = grainInfo(s);
   return {
     exposure: s.exposure, halation: s.halation, clarity: s.clarity, sharpen: s.sharpen,
@@ -142,7 +198,7 @@ function fx(s = state.settings, bypass = false) {
 }
 
 let drawQueued = false;
-function redraw() {
+function redraw(): void {
   if (drawQueued) return;
   drawQueued = true;
   requestAnimationFrame(async () => {
@@ -156,8 +212,8 @@ function redraw() {
 
 // ---------- opening photos ----------
 
-async function openFiles(files) {
-  const list = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
+async function openFiles(files: Iterable<File> | ArrayLike<File>): Promise<void> {
+  const list = Array.from(files).filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
   if (!list.length) { toast('Это не похоже на фото'); return; }
   busy('Открываю…');
   const first = state.photos.length;
@@ -189,14 +245,14 @@ async function openFiles(files) {
   renderStrip();
 }
 
-function select(i) {
+function select(i: number): void {
   state.current = i;
   const p = state.photos[i];
   renderer.setPreview(p.preview, p.preview.width, p.preview.height);
   view.hidden = false;
   $('empty').hidden = true;
   $('panel').hidden = false;
-  $('export').disabled = false;
+  $<HTMLButtonElement>('export').disabled = false;
   $('title').textContent = p.raw ? `${p.name} · RAW` : p.name;
   $('ambient').style.backgroundImage = `url(${p.thumb})`;
   document.body.classList.add('has-photo');
@@ -205,7 +261,7 @@ function select(i) {
   renderLookThumbs();
 }
 
-function renderStrip() {
+function renderStrip(): void {
   const strip = $('strip');
   strip.hidden = state.photos.length < 2;
   $('exportAll').hidden = state.photos.length < 2;
@@ -220,15 +276,15 @@ function renderStrip() {
 
 // ---------- looks ----------
 
-function loadPresets() {
+function loadPresets(): UserPreset[] {
   try { return JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]'); } catch { return []; }
 }
-function storePresets(list) {
+function storePresets(list: UserPreset[]): void {
   try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); } catch { toast('Не удалось сохранить пресет'); }
 }
 
-function lookCatalog() {
-  const items = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
+function lookCatalog(): Look[] {
+  const items: Look[] = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
   for (const p of loadPresets()) items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
   for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.group === 'Polaroid' ? l.name.replace(/^Polaroid /, '') : l.name, group: l.group || 'Film Sims', settings: filmSimSettings(l.id) });
   for (const s of STOCKS) {
@@ -237,9 +293,9 @@ function lookCatalog() {
   return items;
 }
 
-function renderLooks() {
+function renderLooks(): void {
   const box = $('looks');
-  const nodes = [];
+  const nodes: HTMLElement[] = [];
   let group = '';
   for (const it of lookCatalog()) {
     if (it.group !== group) {
@@ -254,9 +310,9 @@ function renderLooks() {
     b.dataset.key = it.key;
     b.title = it.name;
     b.innerHTML = '<div class="th"></div><span></span>';
-    b.querySelector('span').textContent = it.name;
+    b.querySelector('span')!.textContent = it.name;
     const th = thumbCache.get(thumbKey(it));
-    if (th) b.querySelector('.th').style.backgroundImage = `url(${th})`;
+    if (th) b.querySelector<HTMLElement>('.th')!.style.backgroundImage = `url(${th})`;
     b.onclick = () => applyLook(it);
     if (it.mine) {
       b.oncontextmenu = (e) => {
@@ -269,21 +325,21 @@ function renderLooks() {
   box.replaceChildren(...nodes);
 }
 
-function confirmDelete(it) {
+function confirmDelete(it: Look): boolean {
   // A native confirm() is fine here: it only runs on an explicit long-press/right-click.
   return window.confirm(`Удалить пресет «${it.name}»?`);
 }
 
-function applyLook(it) {
+function applyLook(it: Look): void {
   state.settings = structuredClone(it.settings);
   state.selectedLook = it.key;
-  for (const b of $('looks').querySelectorAll('.look')) b.classList.toggle('on', b.dataset.key === it.key);
+  for (const b of $('looks').querySelectorAll<HTMLElement>('.look')) b.classList.toggle('on', b.dataset.key === it.key);
   renderPapers();
   renderSliders();
   redraw();
 }
 
-function renderPapers() {
+function renderPapers(): void {
   const box = $('papers');
   const on = state.settings.base.kind === 'stock';
   box.hidden = !on;
@@ -301,9 +357,9 @@ function renderPapers() {
   }));
 }
 
-function renderSliders() {
+function renderSliders(): void {
   const s = state.settings;
-  const rows = [];
+  const rows: HTMLElement[] = [];
   for (const [key, label, min, max, tab] of SLIDERS) {
     if (tab !== state.tab) continue;
     if (key === 'dirCouplers' && s.base.kind !== 'stock') continue;
@@ -311,39 +367,40 @@ function renderSliders() {
     const row = document.createElement('div');
     row.className = 'row' + (s[key] !== def ? ' set' : '');
     row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
-    const [lab, inp, out] = row.children;
+    const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
     lab.textContent = label;
-    inp.value = s[key];
+    inp.value = String(s[key]);
     inp.setAttribute('aria-label', label);
-    out.textContent = s[key];
+    out.textContent = String(s[key]);
     // Track fill runs from the neutral value to the current one.
-    const pos = (v) => `${((v - min) / (max - min)) * 100}%`;
+    const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
     const fill = () => {
       const a = pos(Math.min(def, s[key])), b = pos(Math.max(def, s[key]));
       inp.style.setProperty('--a', a);
       inp.style.setProperty('--b', b);
     };
     fill();
-    inp.oninput = () => {
+    const onInput = (): void => {
       s[key] = Number(inp.value);
-      out.textContent = s[key];
+      out.textContent = String(s[key]);
       fill();
       row.classList.toggle('set', s[key] !== def);
       redraw();
     };
+    inp.oninput = onInput;
     // Double-tap the label to reset the slider.
-    lab.ondblclick = () => { s[key] = def; inp.value = def; inp.oninput(); };
+    lab.ondblclick = () => { s[key] = def; inp.value = String(def); onInput(); };
     rows.push(row);
   }
   $('sliders').replaceChildren(...rows);
 }
 
 // Small previews of every look on the current photo, rendered with the same pipeline.
-const thumbCache = new Map();
-const thumbKey = (it) => `${state.current}|${cubeKey(it.settings)}|${it.settings.grain}|${it.settings.halation}`;
+const thumbCache = new Map<string, string>();
+const thumbKey = (it: Look): string => `${state.current}|${cubeKey(it.settings)}|${it.settings.grain}|${it.settings.halation}`;
 let thumbJob = 0;
 
-async function renderLookThumbs() {
+async function renderLookThumbs(): Promise<void> {
   const job = ++thumbJob;
   const p = state.photos[state.current];
   if (!p) return;
@@ -353,10 +410,10 @@ async function renderLookThumbs() {
   const side = Math.min(src.width, src.height);
   const sq = document.createElement('canvas');
   sq.width = sq.height = side;
-  sq.getContext('2d').drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, side, side);
+  sq.getContext('2d')!.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, side, side);
   const out = document.createElement('canvas');
   out.width = out.height = side;
-  const g = out.getContext('2d');
+  const g = out.getContext('2d')!;
   for (const it of lookCatalog()) {
     while (state.exporting) await new Promise((r) => setTimeout(r, 200));
     if (job !== thumbJob) return;
@@ -368,10 +425,10 @@ async function renderLookThumbs() {
     renderer.setPreview(sq, side, side);
     renderer.setCube(data);
     const px = renderer.readFull(fx(it.settings));
-    g.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), side, side), 0, 0);
+    g.putImageData(new ImageData(new Uint8ClampedArray(px.buffer as ArrayBuffer), side, side), 0, 0);
     const url = out.toDataURL('image/jpeg', 0.85);
     thumbCache.set(key, url);
-    const b = $('looks').querySelector(`[data-key="${CSS.escape(it.key)}"] .th`);
+    const b = $('looks').querySelector<HTMLElement>(`[data-key="${CSS.escape(it.key)}"] .th`);
     if (b) b.style.backgroundImage = `url(${url})`;
     // Hand the GL state back to the preview between thumbnails so editing stays live.
     renderer.setPreview(p.preview, p.preview.width, p.preview.height);
@@ -383,38 +440,40 @@ async function renderLookThumbs() {
 
 // ---------- export ----------
 
-let worker;
-function encodeInWorker(rgba, width, height) {
-  worker ??= new Worker('js/encode-worker.js');
+let worker: Worker | undefined;
+function encodeInWorker(rgba: Uint8Array, width: number, height: number): Promise<Uint8Array> {
+  const w = worker ??= new Worker(new URL('./workers/encode-worker.ts', import.meta.url));
   return new Promise((resolve, reject) => {
-    worker.onmessage = ({ data }) => (data.ok ? resolve(new Uint8Array(data.jpeg)) : reject(new Error(data.error)));
-    worker.onerror = (e) => reject(new Error(e.message));
-    worker.postMessage({ rgba: rgba.buffer, width, height, quality: Math.round(QUALITY * 100) }, [rgba.buffer]);
+    w.onmessage = ({ data }: MessageEvent<EncodeResponse>) => (data.ok ? resolve(new Uint8Array(data.jpeg)) : reject(new Error(data.error)));
+    w.onerror = (e) => reject(new Error(e.message));
+    const buf = rgba.buffer as ArrayBuffer;
+    const msg: EncodeRequest = { rgba: buf, width, height, quality: Math.round(QUALITY * 100), vendor: VENDOR };
+    w.postMessage(msg, [buf]);
   });
 }
 
-async function encodeJpeg(rgba, w, h) {
+async function encodeJpeg(rgba: Uint8Array, w: number, h: number): Promise<Uint8Array> {
   if (w * h <= CANVAS_LIMIT) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
-    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), w, h), 0, 0);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', QUALITY));
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), w, h), 0, 0);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', QUALITY));
     c.width = c.height = 0;
     if (blob) return new Uint8Array(await blob.arrayBuffer());
   }
   return encodeInWorker(rgba, w, h);
 }
 
-function outName(p, s) {
+function outName(p: Photo, s: Settings): string {
   const stem = p.name.replace(/\.[^.]+$/, '');
   const look = state.selectedLook === 'none' && isNeutral(s) ? 'edit' : baseName(s).toLowerCase().replace(/[^a-z0-9а-яё]+/gi, '-').replace(/^-|-$/g, '');
   return `${stem}_${look || 'edit'}.jpg`;
 }
 
-async function exportPhoto(p, label) {
+async function exportPhoto(p: Photo, label: string): Promise<File> {
   // The blur for halation/clarity comes from the preview of the photo being exported.
   renderer.setPreview(p.preview, p.preview.width, p.preview.height);
-  let w, h;
+  let w: number, h: number;
   if (p.raw) {
     busy(`${label}: проявляю RAW…`);
     await frame();
@@ -428,7 +487,7 @@ async function exportPhoto(p, label) {
     await frame();
     const img = await decode(p.file);
     [w, h] = dims(img);
-    let src = img;
+    let src: Picture = img;
     if (Math.max(w, h) > renderer.maxTex) {         // very rare: bigger than the GPU allows
       src = scaledCanvas(img, renderer.maxTex);
       w = src.width; h = src.height;
@@ -446,13 +505,13 @@ async function exportPhoto(p, label) {
   await frame();
   let jpeg = await encodeJpeg(rgba, w, h);
   jpeg = withExif(jpeg, p.exif);
-  return new File([jpeg], outName(p, state.settings), { type: 'image/jpeg' });
+  return new File([jpeg as Uint8Array<ArrayBuffer>], outName(p, state.settings), { type: 'image/jpeg' });
 }
 
-async function runExport(photos) {
+async function runExport(photos: Photo[]): Promise<void> {
   if (state.exporting) return;
   const t0 = performance.now();
-  const files = [];
+  const files: File[] = [];
   state.exporting = true;
   try {
     for (const [i, p] of photos.entries()) {
@@ -460,7 +519,7 @@ async function runExport(photos) {
     }
   } catch (e) {
     console.error(e);
-    toast(`Экспорт не удался: ${e.message}`, 5000);
+    toast(`Экспорт не удался: ${e instanceof Error ? e.message : e}`, 5000);
     return;
   } finally {
     state.exporting = false;
@@ -472,10 +531,10 @@ async function runExport(photos) {
   $('doneTitle').textContent = files.length > 1 ? `Готово: ${files.length} фото` : 'Готово';
   $('doneText').textContent = `${files.length === 1 ? files[0].name + ', ' : ''}${mb.toFixed(1)} МБ, ${((performance.now() - t0) / 1000).toFixed(1)} с`;
   $('share').hidden = !(navigator.canShare && navigator.canShare({ files }));
-  $('done').showModal();
+  $<HTMLDialogElement>('done').showModal();
 }
 
-function download(files) {
+function download(files: File[]): void {
   for (const f of files) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(f);
@@ -490,15 +549,18 @@ function download(files) {
 // ---------- wiring ----------
 
 for (const id of ['file', 'file2']) {
-  $(id).onchange = (e) => { openFiles(e.target.files); e.target.value = ''; };
+  const input = $<HTMLInputElement>(id);
+  input.onchange = () => { if (input.files) openFiles(input.files); input.value = ''; };
 }
-$('export').onclick = () => state.current >= 0 && runExport([state.photos[state.current]]);
+$('export').onclick = () => { if (state.current >= 0) runExport([state.photos[state.current]]); };
 $('exportAll').onclick = () => runExport(state.photos);
 $('share').onclick = async () => {
-  try { await navigator.share({ files: state.results }); $('done').close(); } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+  try { await navigator.share({ files: state.results }); $<HTMLDialogElement>('done').close(); } catch (e) {
+    if (!(e instanceof Error && e.name === 'AbortError')) toast(e instanceof Error ? e.message : String(e));
+  }
 };
-$('download').onclick = () => { download(state.results); $('done').close(); };
-$('close').onclick = () => $('done').close();
+$('download').onclick = () => { download(state.results); $<HTMLDialogElement>('done').close(); };
+$('close').onclick = () => $<HTMLDialogElement>('done').close();
 $('reset').onclick = () => applyLook(lookCatalog()[0]);
 $('save').onclick = () => {
   const name = window.prompt('Название пресета', `Мой ${baseName(state.settings)}`);
@@ -509,17 +571,17 @@ $('save').onclick = () => {
   renderLookThumbs();
   toast(`Пресет «${name}» сохранён`);
 };
-for (const [i, b] of [...document.querySelectorAll('.tabs button')].entries()) {
+for (const [i, b] of [...document.querySelectorAll<HTMLButtonElement>('.tabs button')].entries()) {
   b.onclick = () => {
-    state.tab = b.dataset.tab;
-    b.parentElement.style.setProperty('--i', i);
+    state.tab = b.dataset.tab as Tab;
+    b.parentElement!.style.setProperty('--i', String(i));
     for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
     renderSliders();
   };
 }
 
 // Press and hold the photo to see the original.
-const hold = (on) => { if (state.bypass === on) return; state.bypass = on; $('badge').hidden = !on; redraw(); };
+const hold = (on: boolean): void => { if (state.bypass === on) return; state.bypass = on; $('badge').hidden = !on; redraw(); };
 view.addEventListener('pointerdown', () => hold(true));
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) view.addEventListener(ev, () => hold(false));
 view.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -527,17 +589,27 @@ view.addEventListener('contextmenu', (e) => e.preventDefault());
 const stage = $('stage');
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
-stage.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('drag'); openFiles(e.dataTransfer.files); });
+stage.addEventListener('drop', (e) => { e.preventDefault(); stage.classList.remove('drag'); if (e.dataTransfer) openFiles(e.dataTransfer.files); });
 
 // Files shared to the installed app (Android share target / launch queue).
-if ('launchQueue' in window) {
+// File Handling API (Chromium only, not in lib.dom yet).
+interface LaunchParams { files?: FileSystemFileHandle[] }
+declare global {
+  interface Window {
+    launchQueue?: { setConsumer(cb: (params: LaunchParams) => void): void };
+    /** Hooks for tools/smoke.mjs. */
+    __film?: unknown;
+  }
+}
+if (window.launchQueue) {
   window.launchQueue.setConsumer(async (params) => {
     const files = await Promise.all((params.files || []).map((h) => h.getFile()));
     if (files.length) openFiles(files);
   });
 }
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// Only the build has a service worker (dist/sw.js); the dev server serves fresh files.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
 }
 

@@ -4,8 +4,65 @@
 
 export const N = 33;
 
+export type Tab = 'film' | 'light' | 'color' | 'detail';
+
+export type SliderKey =
+  | 'strength' | 'dirCouplers' | 'halation' | 'grain' | 'fade'
+  | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'
+  | 'warmth' | 'tint' | 'vibrance' | 'saturation'
+  | 'clarity' | 'sharpen' | 'vignette';
+
+/** key, label, min, max, tab */
+export type SliderDef = readonly [key: SliderKey, label: string, min: number, max: number, tab: Tab];
+
+export type BaseKind = 'none' | 'stock' | 'sim';
+export interface LookBase { kind: BaseKind; id: string }
+
+/** Everything a preset stores: the film base, the paper and every slider. */
+export type Settings = { base: LookBase; paperId: string } & Record<SliderKey, number>;
+
+/** RGB float table, N^3 entries, red fastest. */
+export type Cube = Float32Array;
+
+export type Vec3 = [number, number, number];
+type Mat3 = [number, number, number, number, number, number, number, number, number];
+
+export interface Stock {
+  id: string;
+  name: string;
+  note: string;
+  /** Spectral crosstalk of the emulsion, row-major 3x3. */
+  matrix: Mat3;
+  gamma: Vec3;
+  toe: number;
+  shoulder: number;
+  /** DIR coupler inter-layer inhibition, row-major 3x3. */
+  dir: Mat3;
+  chromaGain: number;
+  grainSize: number;
+  mono: boolean;
+}
+
+export interface Paper {
+  id: string;
+  name: string;
+  note: string;
+  contrast: number;
+  dMin: Vec3;
+  gain: Vec3;
+}
+
+/** One entry of looks/looks.json. */
+export interface FilmSim {
+  id: string;
+  name: string;
+  group?: string;
+  size: number;
+  mono: boolean;
+}
+
 /** Slider definitions: key, label, min, max, tab. Ranges follow the iOS app. */
-export const SLIDERS = [
+export const SLIDERS: readonly SliderDef[] = [
   ['strength', 'Сила плёнки', 0, 100, 'film'],
   ['dirCouplers', 'DIR-каплеры', 0, 100, 'film'],
   ['halation', 'Ореол', 0, 100, 'film'],
@@ -26,21 +83,21 @@ export const SLIDERS = [
   ['vignette', 'Виньетка', 0, 100, 'detail'],
 ];
 
-export function neutralSettings() {
-  const s = { base: { kind: 'none', id: '' }, paperId: 'endura' };
+export function neutralSettings(): Settings {
+  const s = { base: { kind: 'none', id: '' }, paperId: 'endura' } as Settings;
   for (const [k] of SLIDERS) s[k] = 0;
   s.strength = 100;
   return s;
 }
 
-export function isNeutral(s) {
+export function isNeutral(s: Settings): boolean {
   const n = neutralSettings();
   if (s.base.kind !== 'none' || s.paperId !== n.paperId) return false;
   return SLIDERS.every(([k]) => s[k] === n[k]);
 }
 
 /** Defaults the apps use when a SpektraFilm stock is picked. */
-export function stockDefaults(id) {
+export function stockDefaults(id: string): Settings {
   const s = neutralSettings();
   s.base = { kind: 'stock', id };
   s.dirCouplers = 35;
@@ -48,16 +105,17 @@ export function stockDefaults(id) {
   return s;
 }
 
-export function filmSimSettings(id) {
+export function filmSimSettings(id: string): Settings {
   const s = neutralSettings();
   s.base = { kind: 'sim', id };
   return s;
 }
 
-const st = (id, name, note, matrix, gamma, toe, shoulder, dir, chromaGain, grainSize, mono = false) =>
+const st = (id: string, name: string, note: string, matrix: Mat3, gamma: Vec3, toe: number, shoulder: number,
+  dir: Mat3, chromaGain: number, grainSize: number, mono = false): Stock =>
   ({ id, name, note, matrix, gamma, toe, shoulder, dir, chromaGain, grainSize, mono });
 
-export const STOCKS = [
+export const STOCKS: readonly Stock[] = [
   st('neutral', 'Neutral Digital', 'Без эмульсии, только бумага и ползунки',
     [1, 0, 0, 0, 1, 0, 0, 0, 1], [1, 1, 1], 0, 0, [0, 0, 0, 0, 0, 0, 0, 0, 0], 1, 0),
   st('portra_400', 'Kodak Portra 400', 'Естественная кожа, мягкие света',
@@ -88,29 +146,30 @@ export const STOCKS = [
     [0.27, 0.61, 0.12, 0.27, 0.61, 0.12, 0.27, 0.61, 0.12], [1.08, 1.08, 1.08],
     0.14, 0.30, [0, 0, 0, 0, 0, 0, 0, 0, 0], 0, 1.35, true),
 ];
-export const STOCK_BY_ID = Object.fromEntries(STOCKS.map((x) => [x.id, x]));
+export const STOCK_BY_ID: Readonly<Record<string, Stock | undefined>> = Object.fromEntries(STOCKS.map((x) => [x.id, x]));
 
-export const PAPERS = [
+export const PAPERS: readonly Paper[] = [
   { id: 'endura', name: 'Kodak Endura', note: 'Тёплая RA-4, мягкие тени', contrast: 1.06, dMin: [0.012, 0.010, 0.006], gain: [1.02, 1.00, 0.97] },
   { id: 'crystal_archive', name: 'Fuji Crystal Archive', note: 'Чистые белые, холодный контраст', contrast: 1.10, dMin: [0.006, 0.010, 0.013], gain: [0.98, 1.01, 1.03] },
   { id: 'neutral_scan', name: 'Neutral Scan', note: 'Ровный скан без оттенка', contrast: 1.00, dMin: [0, 0, 0], gain: [1, 1, 1] },
   { id: 'warm_silver', name: 'Warm Silver Gelatin', note: 'Глубокие чёрные, слоновая кость', contrast: 1.12, dMin: [0.014, 0.011, 0.004], gain: [1.03, 1.00, 0.93] },
 ];
-export const PAPER_BY_ID = Object.fromEntries(PAPERS.map((x) => [x.id, x]));
+export const PAPER_BY_ID: Readonly<Record<string, Paper | undefined>> = Object.fromEntries(PAPERS.map((x) => [x.id, x]));
 
 // ---- Film Sims tables (looks/*.lut, uint16 RGB, red fastest) ----
 
-export const FILM_SIMS = [];            // filled by loadFilmSims()
-const simTables = new Map();            // id -> Float32Array (N^3 * 3)
+export const FILM_SIMS: FilmSim[] = [];    // filled by loadFilmSims()
+const simTables = new Map<string, Cube>();            // id -> Float32Array (N^3 * 3)
 
-export async function loadFilmSims(base = './looks/') {
-  const list = await (await fetch(base + 'looks.json')).json();
+export async function loadFilmSims(base = './looks/'): Promise<FilmSim[]> {
+  const list: FilmSim[] = await (await fetch(base + 'looks.json')).json();
   FILM_SIMS.splice(0, FILM_SIMS.length, ...list);
   return list;
 }
 
-export async function simTable(id, base = './looks/') {
-  if (simTables.has(id)) return simTables.get(id);
+export async function simTable(id: string, base = './looks/'): Promise<Cube> {
+  const hit = simTables.get(id);
+  if (hit) return hit;
   const buf = await (await fetch(`${base}${id}.lut`)).arrayBuffer();
   const u = new Uint16Array(buf);
   const t = new Float32Array(u.length);
@@ -120,7 +179,9 @@ export async function simTable(id, base = './looks/') {
 }
 
 /** Everything the grain shader needs to know about the base. */
-export function grainInfo(s) {
+export interface GrainInfo { size: number; mono: boolean }
+
+export function grainInfo(s: Settings): GrainInfo {
   if (s.base.kind === 'stock') {
     const x = STOCK_BY_ID[s.base.id];
     return { size: Math.max(0.35, x ? x.grainSize : 0.85), mono: !!(x && x.mono) };
@@ -132,7 +193,7 @@ export function grainInfo(s) {
   return { size: 0.85, mono: false };
 }
 
-export function baseName(s) {
+export function baseName(s: Settings): string {
   if (s.base.kind === 'stock') return STOCK_BY_ID[s.base.id]?.name ?? s.base.id;
   if (s.base.kind === 'sim') return FILM_SIMS.find((l) => l.id === s.base.id)?.name ?? s.base.id;
   return 'Без плёнки';
@@ -140,14 +201,14 @@ export function baseName(s) {
 
 // ---- the bake ----
 
-const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const toLin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-const toSRGB = (v) => {
+const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
+const toLin = (v: number): number => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+const toSRGB = (v: number): number => {
   const l = clamp(v, 0, 1);
   return l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055;
 };
 
-function hdCurve(x, gamma, toe, shoulder) {
+function hdCurve(x: number, gamma: number, toe: number, shoulder: number): number {
   if (x <= 0.0001) return 0;
   const boosted = x * (1 + shoulder * 0.6);
   const compressed = boosted / (boosted + 0.42 + shoulder * 0.55);
@@ -156,7 +217,7 @@ function hdCurve(x, gamma, toe, shoulder) {
   return clamp(curved + toe * 0.025 * (1 - Math.min(1, curved)), 0, 1.35);
 }
 
-function paperCurve(v, contrast, gain, dMin) {
+function paperCurve(v: number, contrast: number, gain: number, dMin: number): number {
   const c = clamp(contrast, 0.55, 1.75);
   const pivot = 0.22;
   const x = v > 0.0001 ? pivot * Math.pow(v / pivot, c) : 0;
@@ -164,15 +225,15 @@ function paperCurve(v, contrast, gain, dMin) {
   return clamp(soft * gain + dMin, 0, 1.25);
 }
 
-function sampleSim(t, r, g, b, out) {
+function sampleSim(t: Cube, r: number, g: number, b: number, out: Vec3): Vec3 {
   const n = N - 1;
-  const ax = (v) => {
+  const ax = (v: number): Vec3 => {
     const x = clamp(v, 0, 1) * n;
     const i = Math.min(Math.floor(x), n - 1);
     return [i, i + 1, x - i];
   };
   const [r0, r1, fr] = ax(r), [g0, g1, fg] = ax(g), [b0, b1, fb] = ax(b);
-  const at = (ri, gi, bi, c) => t[((bi * N + gi) * N + ri) * 3 + c];
+  const at = (ri: number, gi: number, bi: number, c: number): number => t[((bi * N + gi) * N + ri) * 3 + c];
   for (let c = 0; c < 3; c++) {
     const c00 = at(r0, g0, b0, c) * (1 - fr) + at(r1, g0, b0, c) * fr;
     const c10 = at(r0, g1, b0, c) * (1 - fr) + at(r1, g1, b0, c) * fr;
@@ -183,7 +244,8 @@ function sampleSim(t, r, g, b, out) {
   return out;
 }
 
-function stockChain(stk, paper, dirK, paperContrast, r, g, b, out) {
+function stockChain(stk: Stock, paper: Paper, dirK: number, paperContrast: number,
+  r: number, g: number, b: number, out: Vec3): Vec3 {
   const m = stk.matrix;
   const er = Math.max(0, m[0] * r + m[1] * g + m[2] * b);
   const eg = Math.max(0, m[3] * r + m[4] * g + m[5] * b);
@@ -208,9 +270,9 @@ function stockChain(stk, paper, dirK, paperContrast, r, g, b, out) {
 }
 
 /** Input gain that puts 18 % grey back at 18 % after the stock + paper chain. */
-function greyGain(stk, paper, dirK, paperContrast) {
-  const o = [0, 0, 0];
-  const lum = (k) => {
+function greyGain(stk: Stock, paper: Paper, dirK: number, paperContrast: number): number {
+  const o: Vec3 = [0, 0, 0];
+  const lum = (k: number): number => {
     stockChain(stk, paper, dirK, paperContrast, 0.18 * k, 0.18 * k, 0.18 * k, o);
     return 0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2];
   };
@@ -227,7 +289,7 @@ function greyGain(stk, paper, dirK, paperContrast) {
  * colour, fade) into an N^3 RGB float table in sRGB, red fastest.
  * `sim` is the Film Sim table when s.base.kind === 'sim'.
  */
-export function bakeCube(s, sim) {
+export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
   const paper = PAPER_BY_ID[s.paperId] ?? PAPERS[0];
   const warm = s.warmth / 100, tint = s.tint / 100;
   const wbR = clamp(1 + warm * 0.28 + tint * 0.08, 0.45, 2.2);
@@ -239,7 +301,7 @@ export function bakeCube(s, sim) {
   const strength = s.strength / 100;
   const contrastK = 1 + (s.contrast * 0.45) / 100;
 
-  let stock = null;
+  let stock: Stock | null = null;
   let mono = false;
   let satMul = 1 + (s.saturation * 0.7) / 100;
   if (s.base.kind === 'stock') {
@@ -260,7 +322,7 @@ export function bakeCube(s, sim) {
   const toneOn = Math.abs(hi) > 0.005 || Math.abs(sh) > 0.005 || Math.abs(wh) > 0.005 || Math.abs(bl) > 0.005;
 
   const out = new Float32Array(N * N * N * 3);
-  const tmp = [0, 0, 0];
+  const tmp: Vec3 = [0, 0, 0];
   const lin = new Float64Array(N);
   for (let i = 0; i < N; i++) lin[i] = toLin(i / (N - 1));
   for (let bi = 0; bi < N; bi++) {
@@ -329,8 +391,8 @@ export function bakeCube(s, sim) {
 }
 
 /** Key of the settings that change the cube (spatial-only sliders excluded). */
-export function cubeKey(s) {
-  const k = { ...s, base: { ...s.base } };
-  for (const x of ['halation', 'grain', 'clarity', 'sharpen', 'vignette', 'exposure']) k[x] = 0;
+export function cubeKey(s: Settings): string {
+  const k: Settings = { ...s, base: { ...s.base } };
+  for (const x of ['halation', 'grain', 'clarity', 'sharpen', 'vignette', 'exposure'] as const) k[x] = 0;
   return JSON.stringify(k);
 }

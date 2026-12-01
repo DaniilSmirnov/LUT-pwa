@@ -1,9 +1,11 @@
+import type { RawInfo } from './shared.ts';
+
 // Carries the camera's EXIF (date, lens, exposure…) over to the graded JPEG.
 // The browser already applied the EXIF orientation when it decoded the photo,
 // so the copy gets Orientation = 1 (and no thumbnail, which would be stale).
 
 /** Returns the APP1 Exif payload ("Exif\0\0" + TIFF) of a JPEG, or null. */
-export function readExif(buf) {
+export function readExif(buf: ArrayBuffer): Uint8Array | null {
   const d = new DataView(buf);
   if (d.byteLength < 4 || d.getUint16(0) !== 0xffd8) return null;
   let p = 2;
@@ -21,10 +23,10 @@ export function readExif(buf) {
   return null;
 }
 
-function fixExif(exif) {
+function fixExif(exif: Uint8Array): void {
   const t = new DataView(exif.buffer, exif.byteOffset + 6, exif.byteLength - 6);
   const le = t.getUint16(0) === 0x4949;
-  const u16 = (o) => t.getUint16(o, le), u32 = (o) => t.getUint32(o, le);
+  const u16 = (o: number): number => t.getUint16(o, le), u32 = (o: number): number => t.getUint32(o, le);
   const ifd0 = u32(4);
   const n = u16(ifd0);
   for (let i = 0; i < n; i++) {
@@ -37,7 +39,7 @@ function fixExif(exif) {
 }
 
 /** Inserts an APP1 Exif segment right after SOI (and after JFIF APP0 if present). */
-export function withExif(jpeg, exif) {
+export function withExif(jpeg: Uint8Array, exif: Uint8Array | null): Uint8Array {
   if (!exif || exif.length + 2 > 0xffff) return jpeg;
   const src = new Uint8Array(jpeg);
   let at = 2;
@@ -51,34 +53,40 @@ export function withExif(jpeg, exif) {
   return out;
 }
 
+type Rational = [num: number, den: number];
+type Entry =
+  | [tag: number, type: 2, value: Uint8Array]      // ASCII
+  | [tag: number, type: 3 | 4, value: number]      // SHORT / LONG
+  | [tag: number, type: 5, value: Rational];       // RATIONAL
+
 /**
  * A minimal EXIF block (Make, Model, date, exposure, lens) for photos decoded
  * from RAW, from the metadata LibRaw reports. Big-endian TIFF.
  */
-export function buildExif(info) {
+export function buildExif(info: RawInfo | null | undefined): Uint8Array | null {
   if (!info) return null;
-  const ascii = (s) => new TextEncoder().encode(String(s || '').replace(/[^\x20-\x7e]/g, '').trim() + '\0');
-  const rat = (v, den = 1) => {
-    if (!(v > 0)) return null;
+  const ascii = (s: string | undefined): Uint8Array => new TextEncoder().encode(String(s || '').replace(/[^\x20-\x7e]/g, '').trim() + '\0');
+  const rat = (v: number | undefined, den = 1): Rational | null => {
+    if (v === undefined || !(v > 0)) return null;
     if (v < 1 && den === 1) return [1, Math.round(1 / v)];           // shutter 1/250
     return [Math.round(v * den), den];
   };
-  const pad = (n) => String(n).padStart(2, '0');
+  const pad = (n: number): string => String(n).padStart(2, '0');
   let date = null;
-  if (info.timestamp > 0) {
+  if (info.timestamp && info.timestamp > 0) {
     // LibRaw builds the timestamp with mktime() from the camera's wall clock;
     // the wasm libc runs in UTC, so reading it back in UTC gives that clock.
     const d = new Date(info.timestamp * 1000);
     date = `${d.getUTCFullYear()}:${pad(d.getUTCMonth() + 1)}:${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
   }
   // [tag, type, value]: type 2 ascii, 3 short, 5 rational, 4 long
-  const ifd0 = [[0x010f, 2, ascii(info.make)], [0x0110, 2, ascii(info.model)], [0x0112, 3, 1],
+  const ifd0: Entry[] = [[0x010f, 2, ascii(info.make)], [0x0110, 2, ascii(info.model)], [0x0112, 3, 1],
     [0x0131, 2, ascii('Plenka PWA')]];
   if (date) ifd0.push([0x0132, 2, ascii(date)]);
-  const exif = [];
+  const exif: Entry[] = [];
   const t = rat(info.shutter); if (t) exif.push([0x829a, 5, t]);
   const f = rat(info.aperture, 10); if (f) exif.push([0x829d, 5, f]);
-  if (info.iso > 0) exif.push([0x8827, 3, Math.min(65535, Math.round(info.iso))]);
+  if (info.iso && info.iso > 0) exif.push([0x8827, 3, Math.min(65535, Math.round(info.iso))]);
   if (date) { exif.push([0x9003, 2, ascii(date)]); exif.push([0x9004, 2, ascii(date)]); }
   const fl = rat(info.focal, 10); if (fl) exif.push([0x920a, 5, fl]);
   if (info.lens) exif.push([0xa434, 2, ascii(info.lens)]);
@@ -87,16 +95,16 @@ export function buildExif(info) {
   ifd0.push([0x8769, 4, 0]);                       // ExifIFD pointer, patched below
   ifd0.sort((a, b) => a[0] - b[0]);
 
-  const bytes = [];
-  const u16 = (v) => bytes.push(v >> 8 & 255, v & 255);
-  const u32 = (v) => bytes.push(v >>> 24 & 255, v >> 16 & 255, v >> 8 & 255, v & 255);
-  const ifdSize = (n) => 2 + n * 12 + 4;
-  const extra = (e) => (e[1] === 2 ? (e[2].length > 4 ? e[2].length : 0) : e[1] === 5 ? 8 : 0);
+  const bytes: number[] = [];
+  const u16 = (v: number): number => bytes.push(v >> 8 & 255, v & 255);
+  const u32 = (v: number): number => bytes.push(v >>> 24 & 255, v >> 16 & 255, v >> 8 & 255, v & 255);
+  const ifdSize = (n: number): number => 2 + n * 12 + 4;
+  const extra = (e: Entry): number => (e[1] === 2 ? (e[2].length > 4 ? e[2].length : 0) : e[1] === 5 ? 8 : 0);
   const size0 = ifdSize(ifd0.length) + ifd0.reduce((a, e) => a + extra(e), 0);
   const exifAt = 8 + size0;
-  function write(entries, at) {
+  function write(entries: Entry[], at: number): void {
     let data = at + ifdSize(entries.length);
-    const tail = [];
+    const tail: number[] = [];
     u16(entries.length);
     for (const [tag, type, v] of entries) {
       u16(tag); u16(type);

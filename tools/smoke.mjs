@@ -1,6 +1,6 @@
 // End-to-end check in headless Chromium: open a JPEG, pick looks, export.
-// usage: node tools/smoke.mjs <photo.jpg> [out-dir]
-// Serves the app itself on a random port; needs `playwright` installed.
+// usage: npm run build && node tools/smoke.mjs <photo.jpg> [out-dir]
+// Serves the built app (dist/) on a random port; needs `playwright` installed.
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, resolve, dirname } from 'node:path';
@@ -13,7 +13,7 @@ let pw;
 try { pw = require('playwright'); } catch { pw = require(join(execSync('npm root -g').toString().trim(), 'playwright')); }
 const { chromium } = pw;
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const [photo, outDir = '/tmp/plenka-smoke'] = process.argv.slice(2);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.wasm': 'application/wasm' };
 const server = createServer(async (req, res) => {
