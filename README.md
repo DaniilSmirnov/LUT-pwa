@@ -74,7 +74,7 @@ npm run preview    # раздать dist/ локально
 
 Деплой на GitHub Pages идёт из `.github/workflows/pages.yml` при пуше в
 `main`: `npm ci`, `npm run build`, публикуется `dist/`. На каждый PR
-`.github/workflows/ci.yml` проверяет типы и сборку.
+`.github/workflows/ci.yml` проверяет типы, сборку и тесты.
 
 Поднимать версию кэша вручную больше не нужно: сборка кладёт в `sw.js`
 список всех файлов и хэш их содержимого, так что любой релиз с изменениями
@@ -86,11 +86,28 @@ npm run preview    # раздать dist/ локально
 python3 tools/gen_looks.py ~/path/to/bionz-x-research
 ```
 
-Проверка в headless Chromium (открывает фото, переключает пресеты, экспортирует):
+### Тесты
 
 ```sh
-npm run build && node tools/smoke.mjs photo.jpg /tmp/plenka-smoke
+npm test           # юнит-тесты (Vitest): движок пресетов и LUT, EXIF, RAW- и JPEG-воркеры
+npm run build && npm run test:e2e   # браузерные тесты (Playwright, Chromium без GPU)
 ```
+
+- `tests/unit/engine.test.ts`: настройки и ползунки, каталог `looks.json` против
+  файлов `.lut`, запекание куба (нейтраль = тождество, всё в 0..1, 18 % серого
+  у плёнок, ч/б остаётся серым, Film Sim воспроизводит свою таблицу, ползунки
+  двигают цвет в нужную сторону) и снимок значений всех пресетов. Если цвета
+  поменялись намеренно, обновите снимок: `npx vitest run -u`.
+- `tests/unit/exif.test.ts`: чтение, перенос и сборка EXIF своим парсером TIFF.
+- `tests/unit/raw-worker.test.ts`, `encode-worker.test.ts`: воркеры как есть,
+  LibRaw подменён (тоновая кривая, 8 бит и half float), JPEG-кодер настоящий.
+- `tests/e2e/app.spec.ts`: собранное приложение в Chromium. Открытие JPG и RAW
+  (DNG генерируется в тесте, его декодирует настоящий LibRaw), пресеты,
+  удержание для оригинала, ползунки, экспорт с размером и EXIF, несколько фото,
+  свои пресеты после перезагрузки, работа офлайн из кэша service worker.
+
+CI (`.github/workflows/ci.yml`) на каждый PR гоняет проверку типов, сборку,
+юнит-тесты и браузерные тесты; при падении прикладывает отчёт Playwright.
 
 Пересобрать LibRaw (нужен Emscripten, проверено на 4.0.10):
 

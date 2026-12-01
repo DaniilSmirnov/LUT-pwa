@@ -600,7 +600,7 @@ interface LaunchParams { files?: FileSystemFileHandle[] }
 declare global {
   interface Window {
     launchQueue?: { setConsumer(cb: (params: LaunchParams) => void): void };
-    /** Hooks for tools/smoke.mjs. */
+    /** Hooks for the browser tests (tests/e2e). */
     __film?: unknown;
   }
 }
@@ -619,4 +619,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !=
 await loadFilmSims();
 renderLooks();
 renderSliders();
-window.__film = { state, renderer, openFiles, runExport };   // for tests
+window.__film = { state, renderer, openFiles, runExport };   // for tests/e2e
