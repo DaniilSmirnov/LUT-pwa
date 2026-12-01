@@ -23,7 +23,10 @@ sw.addEventListener('activate', (e) => {
 
 sw.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
+  // ignoreVary: the build's <script>/<link> carry `crossorigin`, so the page asks
+  // for them with an Origin header the precache request did not have. A server
+  // that answers with `Vary: Origin` would make every cached asset miss offline.
+  e.respondWith(caches.match(e.request, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || fetch(e.request)));
 });
 
 export {};
