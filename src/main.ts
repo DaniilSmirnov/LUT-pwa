@@ -5,7 +5,10 @@ import {
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
+import { installIosFixes } from './ios.ts';
 import type { RawMode, RawRequest, RawResponse, RawResult, EncodeRequest, EncodeResponse } from './shared.ts';
+
+installIosFixes();
 
 const PREVIEW_MAX = 2048;
 const THUMB = 136;

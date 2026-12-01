@@ -29,15 +29,25 @@
   --spring: cubic-bezier(.3, 1.35, .45, 1);
   color-scheme: dark;
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+* {
+  box-sizing: border-box; -webkit-tap-highlight-color: transparent;
+  /* No text selection, copy or long-press callout anywhere but input fields. */
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+input:not([type=range]):not([type=file]), textarea { -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; color: var(--text); }
-html { background: var(--bg); }
+html, body { margin: 0; color: var(--text); }
+/* --app-h is set by ios.ts in a standalone PWA, where 100% falls short of the screen. */
+html {
+  height: var(--app-h, 100%); overflow: hidden; background: var(--bg);
+  /* Pan only: no pinch or double-tap zoom. */
+  touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+body { height: 100%; }
 body {
   font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   display: flex; flex-direction: column; overflow: hidden;
   padding-top: var(--safe-t);
-  user-select: none; -webkit-user-select: none;
   -webkit-font-smoothing: antialiased;
 }
 button { font: inherit; color: inherit; }
