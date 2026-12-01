@@ -2,78 +2,203 @@
  {
   "id": "classic-chrome",
   "name": "Classic Chrome",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "classic-neg",
   "name": "Classic Neg",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "portra-400",
   "name": "Portra 400",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "gold-200",
   "name": "Gold 200",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "vision3-800t",
   "name": "Vision3 800T",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "eterna",
   "name": "ETERNA",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "eterna-bleach-bypass",
   "name": "Eterna Bleach Bypass",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "pro-negative",
   "name": "Pro Negative",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "reala-ace",
   "name": "Reala Ace",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "astia",
   "name": "Astia",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "acros",
   "name": "Acros",
+  "group": "Film Sims",
   "size": 33,
   "mono": true
  },
  {
   "id": "velvia",
   "name": "Velvia",
+  "group": "Film Sims",
   "size": 33,
   "mono": false
  },
  {
   "id": "nostalgic-neg",
   "name": "Nostalgic Neg",
+  "group": "Film Sims",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "portra-800",
+  "name": "Portra 800",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "ultramax-400",
+  "name": "Ultramax 400",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "colorplus-200",
+  "name": "ColorPlus 200",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "ektachrome-e100",
+  "name": "Ektachrome E100",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "kodachrome-64",
+  "name": "Kodachrome 64",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "tri-x-400",
+  "name": "Tri-X 400",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": true
+ },
+ {
+  "id": "superia-400",
+  "name": "Superia 400",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "fujicolor-c200",
+  "name": "Fujicolor C200",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "provia-100f",
+  "name": "Provia 100F",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "cinestill-50d",
+  "name": "CineStill 50D",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "delta-3200",
+  "name": "Delta 3200",
+  "group": "Плёнки",
+  "size": 33,
+  "mono": true
+ },
+ {
+  "id": "polaroid-600",
+  "name": "Polaroid 600",
+  "group": "Polaroid",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "polaroid-sx-70",
+  "name": "Polaroid SX-70",
+  "group": "Polaroid",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "polaroid-i-type",
+  "name": "Polaroid i-Type",
+  "group": "Polaroid",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "polaroid-600-bw",
+  "name": "Polaroid 600 B&W",
+  "group": "Polaroid",
+  "size": 33,
+  "mono": true
+ },
+ {
+  "id": "polaroid-expired",
+  "name": "Polaroid Просроченный",
+  "group": "Polaroid",
   "size": 33,
   "mono": false
  }
