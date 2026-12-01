@@ -613,7 +613,27 @@ if (window.launchQueue) {
 
 // Only the build has a service worker (dist/sw.js); the dev server serves fresh files.
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
+  const sw = navigator.serviceWorker;
+  const hadController = !!sw.controller;
+  sw.register('sw.js').then((reg) => {
+    // An installed PWA on iOS is resumed rather than reopened, so the browser
+    // rarely checks for a new version by itself: check whenever it comes back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch((e) => console.warn('SW', e));
+  // A new version took over (sw.ts skips waiting and claims the page). The page
+  // still runs the old code, so load the new one, unless that would lose work.
+  let reloaded = false;
+  sw.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;          // first install: this page is already current
+    if (state.photos.length === 0 && !state.exporting) {
+      reloaded = true;
+      location.reload();
+    } else {
+      toast('Вышла новая версия, она откроется при следующем запуске', 5000);
+    }
+  });
 }
 
 await loadFilmSims();
