@@ -15,7 +15,7 @@ const { chromium } = pw;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [photo, outDir = '/tmp/plenka-smoke'] = process.argv.slice(2);
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.wasm': 'application/wasm' };
 const server = createServer(async (req, res) => {
   const p = join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
   try { res.writeHead(200, { 'content-type': types[extname(p)] || 'application/octet-stream' }); res.end(await readFile(p)); }
@@ -35,7 +35,7 @@ await page.setInputFiles('#file', photo);
 await page.waitForSelector('#view:not([hidden])');
 await page.waitForTimeout(500);
 await page.screenshot({ path: join(outDir, 'original.png') });
-for (const key of ['sim:classic-chrome', 'stock:portra_400', 'sim:acros']) {
+for (const key of ['sim:classic-chrome', 'stock:portra_400', 'sim:acros', 'sim:kodachrome-64', 'sim:polaroid-600']) {
   await page.click(`[data-key="${key}"]`);
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(outDir, `${key.replace(':', '-')}.png`) });

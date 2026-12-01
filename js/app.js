@@ -3,13 +3,15 @@ import {
   loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName,
 } from './engine.js';
 import { Renderer } from './render.js';
-import { readExif, withExif } from './exif.js';
+import { readExif, withExif, buildExif } from './exif.js';
 
 const PREVIEW_MAX = 2048;
 const THUMB = 136;
 const CANVAS_LIMIT = 16_777_216;       // iOS Safari canvas area limit
 const QUALITY = 0.93;
 const PRESETS_KEY = 'film-pwa.presets.v1';
+const RAW_RE = /\.(arw|srf|sr2|dng|cr2|cr3|crw|nef|nrw|raf|orf|rw2|pef|srw|x3f|3fr|iiq|erf|kdc|mrw|mos)$/i;
+const isRaw = (f) => RAW_RE.test(f.name);
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -30,6 +32,7 @@ const state = {
   cubeKey: null,
   bypass: false,
   results: [],           // File[] from the last export
+  exporting: false,      // the GL context belongs to the export while true
 };
 
 // ---------- helpers ----------
@@ -80,6 +83,39 @@ function scaledCanvas(img, maxSide) {
   return c;
 }
 
+// ---------- RAW ----------
+
+let rawWorker;
+let rawSeq = 0;
+const rawPending = new Map();
+/** mode 'preview' -> { w, h, info, data: RGBA8 }, 'full' -> { w, h, info, data: half-float RGB } */
+function rawDecode(buf, mode) {
+  if (!rawWorker) {
+    rawWorker = new Worker('js/raw-worker.js');
+    rawWorker.onmessage = ({ data }) => {
+      const p = rawPending.get(data.id);
+      rawPending.delete(data.id);
+      if (data.ok) p.resolve(data); else p.reject(new Error(data.error));
+    };
+    rawWorker.onerror = (e) => { for (const p of rawPending.values()) p.reject(new Error(e.message || 'RAW-декодер упал')); rawPending.clear(); rawWorker = null; };
+  }
+  const id = ++rawSeq;
+  return new Promise((resolve, reject) => {
+    rawPending.set(id, { resolve, reject });
+    rawWorker.postMessage({ id, buf, mode }, [buf]);
+  });
+}
+
+async function openRaw(file) {
+  const r = await rawDecode(await file.arrayBuffer(), 'preview');
+  const c = document.createElement('canvas');
+  c.width = r.w; c.height = r.h;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h), 0, 0);
+  const preview = r.w > PREVIEW_MAX || r.h > PREVIEW_MAX ? scaledCanvas(c, Math.min(PREVIEW_MAX, renderer.maxTex)) : c;
+  // The preview is decoded at half size; the export is full size.
+  return { preview, w: r.w * 2, h: r.h * 2, exif: buildExif(r.info), raw: true };
+}
+
 // ---------- cube ----------
 
 async function cubeFor(s) {
@@ -112,7 +148,7 @@ function redraw() {
   requestAnimationFrame(async () => {
     drawQueued = false;
     const p = state.photos[state.current];
-    if (!p) return;
+    if (!p || state.exporting) return;
     await syncCube();
     renderer.draw(fx(state.settings, state.bypass), Math.min(p.w, p.h));
   });
@@ -121,15 +157,20 @@ function redraw() {
 // ---------- opening photos ----------
 
 async function openFiles(files) {
-  const list = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
+  const list = [...files].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
   if (!list.length) { toast('Это не похоже на фото'); return; }
-  const raw = list.filter((f) => /\.(arw|dng|cr2|cr3|nef|raf|orf|rw2)$/i.test(f.name));
-  if (raw.length) toast('RAW пока не поддерживается, только JPG');
   busy('Открываю…');
   const first = state.photos.length;
   for (const [i, file] of list.entries()) {
-    busy(list.length > 1 ? `Открываю ${i + 1} из ${list.length}…` : 'Открываю…');
+    busy(`${list.length > 1 ? `Открываю ${i + 1} из ${list.length}` : 'Открываю'}${isRaw(file) ? ' RAW' : ''}…`);
     try {
+      if (isRaw(file)) {
+        const r = await openRaw(file);
+        const thumb = scaledCanvas(r.preview, 160).toDataURL('image/jpeg', 0.8);
+        state.photos.push({ name: file.name, file, thumb, ...r });
+        await frame();
+        continue;
+      }
       const head = /jpe?g$/i.test(file.type) || /\.jpe?g$/i.test(file.name) ? await file.slice(0, 256 * 1024).arrayBuffer() : null;
       const img = await decode(file);
       const [w, h] = dims(img);
@@ -151,12 +192,12 @@ async function openFiles(files) {
 function select(i) {
   state.current = i;
   const p = state.photos[i];
-  renderer.setSource(p.preview, p.preview.width, p.preview.height);
+  renderer.setPreview(p.preview, p.preview.width, p.preview.height);
   view.hidden = false;
   $('empty').hidden = true;
   $('panel').hidden = false;
   $('export').disabled = false;
-  $('title').textContent = p.name;
+  $('title').textContent = p.raw ? `${p.name} · RAW` : p.name;
   $('ambient').style.backgroundImage = `url(${p.thumb})`;
   document.body.classList.add('has-photo');
   renderStrip();
@@ -189,7 +230,7 @@ function storePresets(list) {
 function lookCatalog() {
   const items = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
   for (const p of loadPresets()) items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
-  for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.name, group: 'Film Sims', settings: filmSimSettings(l.id) });
+  for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.group === 'Polaroid' ? l.name.replace(/^Polaroid /, '') : l.name, group: l.group || 'Film Sims', settings: filmSimSettings(l.id) });
   for (const s of STOCKS) {
     if (s.id !== 'neutral') items.push({ key: `stock:${s.id}`, name: s.name.replace(/^(Kodak|Fuji|Fujichrome|Ilford) /, ''), group: 'SpektraFilm', settings: stockDefaults(s.id) });
   }
@@ -317,12 +358,14 @@ async function renderLookThumbs() {
   out.width = out.height = side;
   const g = out.getContext('2d');
   for (const it of lookCatalog()) {
+    while (state.exporting) await new Promise((r) => setTimeout(r, 200));
     if (job !== thumbJob) return;
     const key = thumbKey(it);
     if (thumbCache.has(key)) continue;
     const data = await cubeFor(it.settings);
+    while (state.exporting) await new Promise((r) => setTimeout(r, 200));
     if (job !== thumbJob) return;
-    renderer.setSource(sq, side, side);
+    renderer.setPreview(sq, side, side);
     renderer.setCube(data);
     const px = renderer.readFull(fx(it.settings));
     g.putImageData(new ImageData(new Uint8ClampedArray(px.buffer), side, side), 0, 0);
@@ -331,7 +374,7 @@ async function renderLookThumbs() {
     const b = $('looks').querySelector(`[data-key="${CSS.escape(it.key)}"] .th`);
     if (b) b.style.backgroundImage = `url(${url})`;
     // Hand the GL state back to the preview between thumbnails so editing stays live.
-    renderer.setSource(p.preview, p.preview.width, p.preview.height);
+    renderer.setPreview(p.preview, p.preview.width, p.preview.height);
     state.cubeKey = null;
     redraw();
     await frame();
@@ -369,22 +412,36 @@ function outName(p, s) {
 }
 
 async function exportPhoto(p, label) {
-  busy(`${label}: декодирую…`);
-  await frame();
-  const img = await decode(p.file);
-  let [w, h] = dims(img);
-  let src = img;
-  if (Math.max(w, h) > renderer.maxTex) {         // very rare: bigger than the GPU allows
-    src = scaledCanvas(img, renderer.maxTex);
-    w = src.width; h = src.height;
+  // The blur for halation/clarity comes from the preview of the photo being exported.
+  renderer.setPreview(p.preview, p.preview.width, p.preview.height);
+  let w, h;
+  if (p.raw) {
+    busy(`${label}: проявляю RAW…`);
+    await frame();
+    const r = await rawDecode(await p.file.arrayBuffer(), 'full');
+    w = r.w; h = r.h;
+    if (Math.max(w, h) > renderer.maxTex) throw new Error(`снимок ${w}×${h} больше, чем позволяет видеокарта`);
+    await syncCube();
+    renderer.setExportSource({ half: new Uint16Array(r.data) }, w, h);
+  } else {
+    busy(`${label}: декодирую…`);
+    await frame();
+    const img = await decode(p.file);
+    [w, h] = dims(img);
+    let src = img;
+    if (Math.max(w, h) > renderer.maxTex) {         // very rare: bigger than the GPU allows
+      src = scaledCanvas(img, renderer.maxTex);
+      w = src.width; h = src.height;
+    }
+    await syncCube();
+    renderer.setExportSource(src, w, h);
+    release(img);
   }
-  busy(`${label}: проявляю…`);
+  busy(`${label}: накладываю плёнку…`);
   await frame();
-  await syncCube();
-  renderer.setSource(src, w, h);
-  release(img);
   const rgba = renderer.readFull(fx(state.settings));
-  renderer.setSource(state.photos[state.current].preview, state.photos[state.current].preview.width, state.photos[state.current].preview.height);
+  const cur = state.photos[state.current];
+  renderer.setPreview(cur.preview, cur.preview.width, cur.preview.height);
   busy(`${label}: сохраняю JPEG…`);
   await frame();
   let jpeg = await encodeJpeg(rgba, w, h);
@@ -393,8 +450,10 @@ async function exportPhoto(p, label) {
 }
 
 async function runExport(photos) {
+  if (state.exporting) return;
   const t0 = performance.now();
   const files = [];
+  state.exporting = true;
   try {
     for (const [i, p] of photos.entries()) {
       files.push(await exportPhoto(p, photos.length > 1 ? `${i + 1} из ${photos.length}` : 'Экспорт'));
@@ -404,6 +463,7 @@ async function runExport(photos) {
     toast(`Экспорт не удался: ${e.message}`, 5000);
     return;
   } finally {
+    state.exporting = false;
     busy(null);
     redraw();
   }
