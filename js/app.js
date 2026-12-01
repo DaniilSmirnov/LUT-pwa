@@ -157,6 +157,8 @@ function select(i) {
   $('panel').hidden = false;
   $('export').disabled = false;
   $('title').textContent = p.name;
+  $('ambient').style.backgroundImage = `url(${p.thumb})`;
+  document.body.classList.add('has-photo');
   renderStrip();
   redraw();
   renderLookThumbs();
@@ -273,9 +275,18 @@ function renderSliders() {
     inp.value = s[key];
     inp.setAttribute('aria-label', label);
     out.textContent = s[key];
+    // Track fill runs from the neutral value to the current one.
+    const pos = (v) => `${((v - min) / (max - min)) * 100}%`;
+    const fill = () => {
+      const a = pos(Math.min(def, s[key])), b = pos(Math.max(def, s[key]));
+      inp.style.setProperty('--a', a);
+      inp.style.setProperty('--b', b);
+    };
+    fill();
     inp.oninput = () => {
       s[key] = Number(inp.value);
       out.textContent = s[key];
+      fill();
       row.classList.toggle('set', s[key] !== def);
       redraw();
     };
@@ -438,9 +449,10 @@ $('save').onclick = () => {
   renderLookThumbs();
   toast(`Пресет «${name}» сохранён`);
 };
-for (const b of document.querySelectorAll('.tabs button')) {
+for (const [i, b] of [...document.querySelectorAll('.tabs button')].entries()) {
   b.onclick = () => {
     state.tab = b.dataset.tab;
+    b.parentElement.style.setProperty('--i', i);
     for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
     renderSliders();
   };

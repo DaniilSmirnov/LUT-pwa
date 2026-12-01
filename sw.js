@@ -1,6 +1,6 @@
 // Offline cache: the whole app (≈3 MB, mostly the Film Sims tables) is
 // precached on install and served cache-first. Bump VERSION on every release.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `plenka-${VERSION}`;
 const FILES = [
   "./",
