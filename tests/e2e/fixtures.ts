@@ -1,4 +1,5 @@
-// Test photos made on the fly, so the repository carries no binary fixtures.
+// Test photos made on the fly. The one exception is tests/fixtures/iphone.heic:
+// nothing here can encode HEVC (tools/heic_fixture.py makes it).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';

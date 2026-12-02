@@ -5,8 +5,11 @@ import {
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
+import { isHeif, heifInfo, type HeifInfo } from './heif.ts';
 import { installIosFixes } from './ios.ts';
-import type { RawMode, RawRequest, RawResponse, RawResult, EncodeRequest, EncodeResponse } from './shared.ts';
+import type {
+  RawMode, RawRequest, RawResponse, RawResult, EncodeRequest, EncodeResponse, HeifRequest, HeifResponse, HeifResult,
+} from './shared.ts';
 
 installIosFixes();
 
@@ -17,7 +20,7 @@ const QUALITY = 0.93;
 const PRESETS_KEY = 'film-pwa.presets.v1';
 const RAW_RE = /\.(arw|srf|sr2|dng|cr2|cr3|crw|nef|nrw|raf|orf|rw2|pef|srw|x3f|3fr|iiq|erf|kdc|mrw|mos)$/i;
 const isRaw = (f: File): boolean => RAW_RE.test(f.name);
-/** vendor/ (LibRaw, the JPEG encoder) as an absolute URL, for the workers. */
+/** vendor/ (LibRaw, libheif, the JPEG encoder) as an absolute URL, for the workers. */
 const VENDOR = new URL('vendor/', document.baseURI).href;
 
 /** An element of index.html; they all exist, so a miss is a bug. */
@@ -50,6 +53,8 @@ interface Photo {
   /** data: URL of a tiny JPEG for the strip and the backdrop. */
   thumb: string;
   raw?: boolean;
+  /** Set for HEIC/HEIF: what the libheif fallback needs (the EXIF is in `exif`). */
+  heif?: HeifInfo;
 }
 
 interface Look {
@@ -107,8 +112,20 @@ function busy(text: string | null): void {
 
 const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-/** Decodes a file with EXIF orientation applied. Returns an ImageBitmap or <img>. */
-async function decode(file: File): Promise<ImageBitmap | HTMLImageElement> {
+/**
+ * Decodes a file with EXIF orientation applied. Returns an ImageBitmap or <img>.
+ * HEIC: the browser's own decoder where there is one (Safari), else libheif.
+ */
+async function decode(file: File, heif?: HeifInfo): Promise<ImageBitmap | HTMLImageElement> {
+  try {
+    return await decodeNative(file);
+  } catch (e) {
+    if (!heif) throw e;
+  }
+  const r = await heifDecode(await file.arrayBuffer(), heif);
+  return await createImageBitmap(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h));
+}
+async function decodeNative(file: File): Promise<ImageBitmap | HTMLImageElement> {
   try {
     return await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
@@ -137,6 +154,31 @@ function scaledCanvas(img: Picture, maxSide: number): HTMLCanvasElement {
   g.imageSmoothingQuality = 'high';
   g.drawImage(img, 0, 0, c.width, c.height);
   return c;
+}
+
+// ---------- HEIC (browsers without a HEIC decoder) ----------
+
+let heifWorker: Worker | null = null;
+let heifSeq = 0;
+const heifPending = new Map<number, { resolve: (r: HeifResult) => void; reject: (e: Error) => void }>();
+function heifDecode(buf: ArrayBuffer, info: HeifInfo): Promise<HeifResult> {
+  if (!heifWorker) {
+    heifWorker = new Worker(new URL('./workers/heif-worker.ts', import.meta.url));
+    heifWorker.onmessage = ({ data }: MessageEvent<HeifResponse>) => {
+      const p = heifPending.get(data.id);
+      heifPending.delete(data.id);
+      if (!p) return;
+      if (data.ok) p.resolve(data); else p.reject(new Error(data.error));
+    };
+    heifWorker.onerror = (e) => { for (const p of heifPending.values()) p.reject(new Error(e.message || 'HEIC-декодер упал')); heifPending.clear(); heifWorker = null; };
+  }
+  const id = ++heifSeq;
+  const w = heifWorker;
+  return new Promise((resolve, reject) => {
+    heifPending.set(id, { resolve, reject });
+    const msg: HeifRequest = { id, buf, toSrgb: info.toSrgb, vendor: VENDOR };
+    w.postMessage(msg, [buf]);
+  });
 }
 
 // ---------- RAW ----------
@@ -230,13 +272,16 @@ async function openFiles(files: Iterable<File> | ArrayLike<File>): Promise<void>
         await frame();
         continue;
       }
-      const head = /jpe?g$/i.test(file.type) || /\.jpe?g$/i.test(file.name) ? await file.slice(0, 256 * 1024).arrayBuffer() : null;
-      const img = await decode(file);
+      const head = await file.slice(0, 256 * 1024).arrayBuffer();
+      // HEIC by its content: iOS and Android hand them over as .HEIC, .HEIF or even .JPG.
+      const heif = isHeif(head) ? heifInfo(await file.arrayBuffer()) : undefined;
+      const exif = heif ? heif.exif : readExif(head);
+      const img = await decode(file, heif);
       const [w, h] = dims(img);
       const preview = scaledCanvas(img, Math.min(PREVIEW_MAX, renderer.maxTex));
       const thumb = scaledCanvas(preview, 160).toDataURL('image/jpeg', 0.8);
       release(img);
-      state.photos.push({ name: file.name, file, exif: head ? readExif(head) : null, w, h, preview, thumb });
+      state.photos.push({ name: file.name, file, exif, w, h, preview, thumb, heif });
     } catch (e) {
       console.error(e);
       toast(`Не открылось: ${file.name}`);
@@ -488,7 +533,7 @@ async function exportPhoto(p: Photo, label: string): Promise<File> {
   } else {
     busy(`${label}: декодирую…`);
     await frame();
-    const img = await decode(p.file);
+    const img = await decode(p.file, p.heif);
     [w, h] = dims(img);
     let src: Picture = img;
     if (Math.max(w, h) > renderer.maxTex) {         // very rare: bigger than the GPU allows

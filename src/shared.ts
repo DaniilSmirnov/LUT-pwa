@@ -56,3 +56,23 @@ export interface EncodeRequest {
 }
 
 export type EncodeResponse = { ok: true; jpeg: ArrayBuffer } | { ok: false; error: string };
+
+export interface HeifRequest {
+  id: number;
+  buf: ArrayBuffer;
+  /** Linear RGB -> linear sRGB, row-major (heif.ts HeifInfo.toSrgb), or null. */
+  toSrgb: number[] | null;
+  /** Absolute URL of the vendor/ folder (libheif.js and libheif.wasm). */
+  vendor: string;
+}
+
+export interface HeifResult {
+  id: number;
+  ok: true;
+  w: number;
+  h: number;
+  /** RGBA8, sRGB, rotation/mirroring of the file already applied. */
+  data: ArrayBuffer;
+}
+
+export type HeifResponse = HeifResult | { id: number; ok: false; error: string };

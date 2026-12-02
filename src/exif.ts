@@ -23,6 +23,23 @@ export function readExif(buf: ArrayBuffer): Uint8Array | null {
   return null;
 }
 
+/**
+ * The APP1 Exif payload for raw EXIF bytes from another container (the Exif
+ * item of a HEIC): a TIFF header, possibly behind "Exif\0\0". Orientation is
+ * reset to 1 like readExif does. null if it isn't EXIF or doesn't fit APP1.
+ */
+export function exifFromTiff(tiff: Uint8Array): Uint8Array | null {
+  const mark = [0x45, 0x78, 0x69, 0x66, 0, 0];
+  if (mark.every((v, i) => tiff[i] === v)) tiff = tiff.subarray(6);
+  const t = tiff[0] << 8 | tiff[1];
+  if (tiff.length < 8 || (t !== 0x4949 && t !== 0x4d4d) || tiff.length + 8 > 0xffff) return null;
+  const exif = new Uint8Array(6 + tiff.length);
+  exif.set(mark);
+  exif.set(tiff, 6);
+  try { fixExif(exif); } catch { return null; }
+  return exif;
+}
+
 function fixExif(exif: Uint8Array): void {
   const t = new DataView(exif.buffer, exif.byteOffset + 6, exif.byteLength - 6);
   const le = t.getUint16(0) === 0x4949;

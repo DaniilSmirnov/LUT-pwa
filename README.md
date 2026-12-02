@@ -27,6 +27,10 @@ iPhone на экран «Домой». Фото никуда не отправл
   белого и цветовая матрица камеры, кадрирование как в камере, мягкая
   тоновая кривая вместо камерной. EXIF (камера, объектив, выдержка, ISO,
   дата) собирается из метаданных RAW.
+- HEIC/HEIF с iPhone: Safari декодирует сам, в остальных браузерах (Chrome,
+  Firefox, Android) работает libheif 1.23 в WebAssembly (1,5 МБ) в воркере.
+  Поворот из файла применяется, Display P3 переводится в sRGB, EXIF берётся
+  из HEIC. Формат определяется по содержимому, а не по расширению.
 - Удержание пальца на фото показывает оригинал.
 - Свои пресеты (хранятся в браузере), несколько фото сразу и «Экспорт всех».
 - Экспорт в полном разрешении. EXIF камеры (дата, объектив, выдержка)
@@ -52,11 +56,15 @@ iPhone на экран «Домой». Фото никуда не отправл
 | `src/render.ts` | WebGL2: 3D LUT, ореол и чёткость через размытие в низком разрешении, зерно, резкость, виньетка. Экспорт рендерится полосами, без полноразмерного canvas |
 | `src/exif.ts` | Перенос EXIF, ориентация сбрасывается в 1; EXIF для RAW из метаданных LibRaw |
 | `src/shared.ts` | Типы сообщений между страницей и воркерами |
+| `src/heif.ts` | Разбор контейнера HEIF: распознавание, EXIF, цветовой профиль (ICC/nclx) → матрица в sRGB |
+| `src/workers/heif-worker.ts` | HEIC через libheif там, где браузер не умеет сам; перевод Display P3 → sRGB |
 | `src/workers/raw-worker.ts` | RAW через LibRaw: превью 8 бит, экспорт в half float |
 | `src/workers/encode-worker.ts` | JPEG-кодер в воркере для фото больше 16,7 Мп (лимит canvas в iOS Safari) |
-| `src/sw.ts` | Офлайн-кэш всего приложения (~7 МБ). Список файлов и версия кэша подставляются при сборке |
+| `src/sw.ts` | Офлайн-кэш всего приложения (~8,5 МБ). Список файлов и версия кэша подставляются при сборке |
 | `public/looks/*.lut` | Film Sims, плёнки и Polaroid: uint16 RGB, 33³, красный быстрее всех |
 | `raw/` | Обёртка над LibRaw и `build.sh` для сборки `public/vendor/libraw.{js,wasm}` |
+| `tools/vendor_libheif.sh` | Копирует `public/vendor/libheif.{js,wasm}` из пакета `libheif-js` (версия закреплена в `package.json`) |
+| `tools/heic_fixture.py` | Собирает тестовый `tests/fixtures/iphone.heic` (pillow-heif) |
 
 Воркеры остаются классическими скриптами: они подключают `public/vendor/*.js`
 через `importScripts`.
@@ -101,8 +109,12 @@ npm run build && npm run test:e2e   # браузерные тесты (Playwrigh
 - `tests/unit/exif.test.ts`: чтение, перенос и сборка EXIF своим парсером TIFF.
 - `tests/unit/raw-worker.test.ts`, `encode-worker.test.ts`: воркеры как есть,
   LibRaw подменён (тоновая кривая, 8 бит и half float), JPEG-кодер настоящий.
+- `tests/unit/heif.test.ts`, `heif-worker.test.ts`: разбор HEIC и воркер с
+  настоящим libheif на `tests/fixtures/iphone.heic` (1,3 КБ, как с iPhone:
+  поворот, Display P3, EXIF).
 - `tests/e2e/app.spec.ts`: собранное приложение в Chromium. Открытие JPG и RAW
-  (DNG генерируется в тесте, его декодирует настоящий LibRaw), пресеты,
+  (DNG генерируется в тесте, его декодирует настоящий LibRaw), HEIC через
+  libheif (в Chromium нет своего декодера), пресеты,
   удержание для оригинала, ползунки, экспорт с размером и EXIF, несколько фото,
   свои пресеты после перезагрузки, работа офлайн из кэша service worker.
 

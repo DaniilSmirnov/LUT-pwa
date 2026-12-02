@@ -4,6 +4,8 @@ import { bayerDng, cameraJpeg, exifTag, jpegSize } from './fixtures.ts';
 
 const JPEG = { name: 'DSC01234.JPG', mimeType: 'image/jpeg', buffer: cameraJpeg(1200, 800) };
 const DNG = { name: 'DSC05678.DNG', mimeType: 'image/x-adobe-dng', buffer: bayerDng(320, 240) };
+// iPhone-like HEIC: Display P3, EXIF, stored 96x64 + irot, shown 64x96 (tools/heic_fixture.py).
+const HEIC = { name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer: await readFile(new URL('../fixtures/iphone.heic', import.meta.url)) };
 
 /** Errors the page logs; every test ends by checking there were none. */
 let errors: string[];
@@ -105,6 +107,44 @@ test('RAW: LibRaw opens a DNG, export is full size with EXIF from the RAW', asyn
   expect(exifTag(bytes, 0x0131)).toBe('Plenka PWA');
 });
 
+/** Mean RGB of a 12x12 patch at (fx, fy) of a JPEG, decoded by the browser. */
+const jpegPatch = (page: Page, bytes: Buffer, fx: number, fy: number) => page.evaluate(async ({ b64, fx, fy }) => {
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bin], { type: 'image/jpeg' }));
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext('2d')!;
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(Math.round(bmp.width * fx) - 6, Math.round(bmp.height * fy) - 6, 12, 12).data;
+  const sum = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k];
+  return sum.map((v) => Math.round(v / 144));
+}, { b64: bytes.toString('base64'), fx, fy });
+
+test('HEIC: opens without a native decoder (libheif), upright, in sRGB, with the EXIF', async ({ page }) => {
+  // Chromium has no HEIC decoder, so this goes through the libheif worker.
+  expect(await page.evaluate(async (b64) => {
+    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return createImageBitmap(new Blob([bin], { type: 'image/heic' })).then(() => true, () => false);
+  }, HEIC.buffer.toString('base64'))).toBe(false);
+
+  await open(page, HEIC);
+  await expect(page.locator('#title')).toHaveText('IMG_0001.HEIC');
+  const { name, bytes } = await exportFile(page);
+  expect(name).toBe('IMG_0001_edit.jpg');
+  expect(jpegSize(bytes)).toEqual([64, 96]);              // irot applied: portrait
+  expect(exifTag(bytes, 0x010f)).toBe('Apple');
+  expect(exifTag(bytes, 0x0110)).toBe('iPhone 15 Pro');
+  // Stored quadrants (P3) red/green/blue/grey, rotated 90° CW; P3 -> sRGB makes them more saturated.
+  const near = (got: number[], want: number[]) => got.forEach((v, k) => expect(Math.abs(v - want[k])).toBeLessThanOrEqual(10));
+  near(await jpegPatch(page, bytes, 0.25, 0.25), [51, 51, 212]);   // blue
+  near(await jpegPatch(page, bytes, 0.75, 0.25), [222, 24, 41]);   // red
+  near(await jpegPatch(page, bytes, 0.25, 0.75), [128, 128, 128]); // grey
+  near(await jpegPatch(page, bytes, 0.75, 0.75), [0, 208, 0]);     // green
+  await page.click('[data-key="sim:classic-chrome"]');
+  const graded = await exportFile(page);
+  expect(graded.name).toBe('IMG_0001_classic-chrome.jpg');
+});
+
 test('several photos: the strip switches between them and «Экспорт всех» exports each', async ({ page }) => {
   await page.setInputFiles('#file', [JPEG, { ...JPEG, name: 'second.jpg', buffer: cameraJpeg(600, 900) }]);
   await expect(page.locator('#strip button')).toHaveCount(2);
@@ -135,6 +175,7 @@ test('works offline once the service worker has cached the app', async ({ page, 
     return (await (await caches.open(keys[0])).keys()).map((r) => new URL(r.url).pathname);
   });
   expect(cached).toContain('/vendor/libraw.wasm');
+  expect(cached).toContain('/vendor/libheif.wasm');
   expect(cached).toContain('/looks/looks.json');
   expect(cached.some((p) => /\/assets\/raw-worker-.*\.js$/.test(p))).toBe(true);
   await context.setOffline(true);
