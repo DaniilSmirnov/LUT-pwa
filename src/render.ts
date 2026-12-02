@@ -19,6 +19,8 @@ export interface Fx {
   grainMono: boolean;
   vignette: number;
   bypass: boolean;
+  /** Before/after split: x (0..1 of the width) left of which the original shows; -1 = off. */
+  split?: number;
 }
 
 /** What the browser can upload as an 8-bit texture. */
@@ -81,7 +83,7 @@ uniform sampler3D u_lut;
 uniform vec4 u_region;    // tile -> image uv: x0, y0, w, h
 uniform vec2 u_size;      // size of the rendered image in pixels
 uniform vec2 u_srcTexel;
-uniform float u_flip, u_bypass, u_gain, u_halation, u_store, u_clarity, u_sharpen;
+uniform float u_flip, u_bypass, u_split, u_gain, u_halation, u_store, u_clarity, u_sharpen;
 uniform float u_grain, u_grainCell, u_grainMono, u_vignette, u_seed;
 
 uint hash(uvec3 v) {
@@ -108,7 +110,7 @@ void main() {
   vec2 t = vec2(v_uv.x, u_flip > 0.5 ? 1.0 - v_uv.y : v_uv.y);
   vec2 uv = u_region.xy + t * u_region.zw;
   vec3 src = texture(u_src, uv).rgb;
-  if (u_bypass > 0.5) { o = vec4(src, 1.0); return; }
+  if (u_bypass > 0.5 || uv.x < u_split) { o = vec4(src, 1.0); return; }
 
   vec3 lin = toLin(src) * u_gain;
   vec4 bl = texture(u_blur, uv);
@@ -364,6 +366,7 @@ export class Renderer {
     gl.uniform2f(u.u_srcTexel, 1 / this.w, 1 / this.h);
     gl.uniform1f(u.u_flip, flip ? 1 : 0);
     gl.uniform1f(u.u_bypass, fx.bypass ? 1 : 0);
+    gl.uniform1f(u.u_split, fx.split ?? -1);
     gl.uniform1f(u.u_gain, gain);
     gl.uniform1f(u.u_store, this.store);
     gl.uniform1f(u.u_halation, fx.halation > 0.5 ? (fx.halation / 100) * 1.15 : 0);

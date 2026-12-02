@@ -4,7 +4,8 @@
 
 export const N = 33;
 
-export type Tab = 'film' | 'light' | 'color' | 'detail';
+/** 'look' sliders sit under the row of looks rather than in a tab. */
+export type Tab = 'look' | 'film' | 'light' | 'color' | 'detail';
 
 export type SliderKey =
   | 'strength' | 'dirCouplers' | 'halation' | 'grain' | 'fade'
@@ -63,7 +64,7 @@ export interface FilmSim {
 
 /** Slider definitions: key, label, min, max, tab. Ranges follow the iOS app. */
 export const SLIDERS: readonly SliderDef[] = [
-  ['strength', 'Сила плёнки', 0, 100, 'film'],
+  ['strength', 'Сила', 0, 100, 'look'],
   ['dirCouplers', 'DIR-каплеры', 0, 100, 'film'],
   ['halation', 'Ореол', 0, 100, 'film'],
   ['grain', 'Зерно', 0, 100, 'film'],

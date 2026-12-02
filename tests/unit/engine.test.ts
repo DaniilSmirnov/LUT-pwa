@@ -33,7 +33,7 @@ describe('settings', () => {
     expect(new Set(SLIDERS.map(([k]) => k)).size).toBe(SLIDERS.length);
     for (const [, , min, max, tab] of SLIDERS) {
       expect(min).toBeLessThan(max);
-      expect(['film', 'light', 'color', 'detail']).toContain(tab);
+      expect(['look', 'film', 'light', 'color', 'detail']).toContain(tab);
     }
   });
 

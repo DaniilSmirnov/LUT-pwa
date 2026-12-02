@@ -82,6 +82,40 @@ test('JPEG: looks change the picture, holding shows the original', async ({ page
   await expect.poll(() => canvasHash(page)).toBe(original);
 });
 
+test('compare: the split shows the original on the left, «Сила» fades the film', async ({ page }) => {
+  await open(page, JPEG);
+  await page.waitForTimeout(300);
+  const original = await canvasHash(page);
+  // No film: no «Сила».
+  await expect(page.locator('#amount')).toBeHidden();
+  await page.click('[data-key="sim:velvia"]');
+  await expect(page.locator('#amount')).toBeVisible();
+  await expect(page.locator('#amount output')).toHaveText('100%');
+  await expect.poll(() => canvasHash(page)).not.toBe(original);
+  const velvia = await canvasHash(page);
+
+  // Split view: half original, half film; dragging to the right edge shows the whole original.
+  await page.click('#compare');
+  await expect(page.locator('#compare')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#split')).toBeVisible();
+  await expect.poll(() => canvasHash(page)).not.toBe(velvia);
+  const box = (await page.locator('#view').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 20, box.y + box.height / 2, { steps: 5 });   // past the edge: clamps to 1
+  await page.mouse.up();
+  await expect(page.locator('#badge')).toBeHidden();             // no «hold» while splitting
+  await expect.poll(() => canvasHash(page)).toBe(original);
+  await page.click('#compare');
+  await expect(page.locator('#split')).toBeHidden();
+  await expect.poll(() => canvasHash(page)).toBe(velvia);
+
+  // «Сила» 0 switches the film off.
+  await page.locator('#amount input').fill('0');
+  await expect(page.locator('#amount output')).toHaveText('0%');
+  await expect.poll(() => canvasHash(page)).toBe(original);
+});
+
 test('JPEG: export keeps the size and the camera EXIF', async ({ page }) => {
   await open(page, JPEG);
   await page.click('[data-key="stock:portra_400"]');

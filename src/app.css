@@ -137,7 +137,24 @@ body:not(.has-photo) .bar { display: none; }
 .badge {
   position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
   padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .1em;
+}/* Before/after split: a hairline with a glass knob over the photo; the canvas does the split itself. */
+.split { position: absolute; pointer-events: none; }
+.split i {
+  position: absolute; top: 0; bottom: 0; left: var(--x, 50%); width: 2px; margin-left: -1px;
+  background: #fffe; box-shadow: 0 0 6px #0008;
 }
+.split i::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  border-radius: 50%; background: #ffffffd9; box-shadow: 0 2px 10px #0007;
+}
+.split span {
+  position: absolute; bottom: 10px; padding: 4px 10px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; letter-spacing: .1em;
+}
+.split span:first-of-type { left: 10px; }
+.split span:last-of-type { right: 10px; }
+.btn.round.on { color: var(--accent-ink); background: linear-gradient(180deg, #5aa2ecf5 0%, #2f7bd0f0 100%); }
+
 .empty { width: min(360px, 100%); cursor: pointer; }
 .card {
   border-radius: var(--r-panel); padding: 32px 24px 24px;
@@ -203,6 +220,7 @@ body:not(.has-photo) .bar { display: none; }
   transition: background-color .2s, color .2s;
 }
 .papers button.on { background: #ffffffe6; color: #111; font-weight: 600; }
+.amount { padding: 0 18px 4px; }
 .papers .lbl { flex: none; align-self: center; font-size: 10px; font-weight: 700; letter-spacing: .12em; color: var(--muted); }
 
 /* Segmented control with a sliding lens. */

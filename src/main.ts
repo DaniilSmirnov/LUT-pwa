@@ -1,7 +1,7 @@
 import {
   SLIDERS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
   loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName,
-  type Settings, type Tab, type Cube,
+  type Settings, type SliderDef, type Tab, type Cube,
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
@@ -76,6 +76,8 @@ interface State {
   selectedLook: string;
   cubeKey: string | null;
   bypass: boolean;
+  /** Before/after split position (0..1 of the width), -1 when the split view is off. */
+  split: number;
   /** Files from the last export. */
   results: File[];
   /** The GL context belongs to the export while true. */
@@ -90,6 +92,7 @@ const state: State = {
   selectedLook: 'none',
   cubeKey: null,
   bypass: false,
+  split: -1,
   results: [],
   exporting: false,
 };
@@ -234,11 +237,11 @@ async function syncCube(): Promise<void> {
   state.cubeKey = k;
 }
 
-function fx(s: Settings = state.settings, bypass = false): Fx {
+function fx(s: Settings = state.settings, bypass = false, split = -1): Fx {
   const g = grainInfo(s);
   return {
     exposure: s.exposure, halation: s.halation, clarity: s.clarity, sharpen: s.sharpen,
-    grain: s.grain, grainSize: g.size, grainMono: g.mono, vignette: s.vignette, bypass,
+    grain: s.grain, grainSize: g.size, grainMono: g.mono, vignette: s.vignette, bypass, split,
   };
 }
 
@@ -251,7 +254,8 @@ function redraw(): void {
     const p = state.photos[state.current];
     if (!p || state.exporting) return;
     await syncCube();
-    renderer.draw(fx(state.settings, state.bypass), Math.min(p.w, p.h));
+    renderer.draw(fx(state.settings, state.bypass, state.split), Math.min(p.w, p.h));
+    placeSplit();
   });
 }
 
@@ -301,6 +305,7 @@ function select(i: number): void {
   $('empty').hidden = true;
   $('panel').hidden = false;
   $<HTMLButtonElement>('export').disabled = false;
+  $<HTMLButtonElement>('compare').disabled = false;
   $('title').textContent = p.raw ? `${p.name} · RAW` : p.name;
   $('ambient').style.backgroundImage = `url(${p.thumb})`;
   document.body.classList.add('has-photo');
@@ -398,6 +403,7 @@ function applyLook(it: Look): void {
   state.selectedLook = it.key;
   for (const b of $('looks').querySelectorAll<HTMLElement>('.look')) b.classList.toggle('on', b.dataset.key === it.key);
   renderPapers();
+  renderAmount();
   renderSliders();
   redraw();
 }
@@ -420,42 +426,58 @@ function renderPapers(): void {
   }));
 }
 
+/** One slider row bound to state.settings[key]. */
+function sliderRow([key, label, min, max]: SliderDef, unit = ''): HTMLElement {
+  const s = state.settings;
+  const def = neutralSettings()[key];
+  // A percentage fills from its minimum, like a level; the others from their neutral value.
+  const from = unit === '%' ? min : def;
+  const row = document.createElement('div');
+  row.className = 'row' + (s[key] !== def ? ' set' : '');
+  row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
+  const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
+  lab.textContent = label;
+  inp.value = String(s[key]);
+  inp.setAttribute('aria-label', label);
+  out.textContent = s[key] + unit;
+  // Track fill runs from the neutral value to the current one.
+  const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
+  const fill = () => {
+    const a = pos(Math.min(from, s[key])), b = pos(Math.max(from, s[key]));
+    inp.style.setProperty('--a', a);
+    inp.style.setProperty('--b', b);
+  };
+  fill();
+  const onInput = (): void => {
+    s[key] = Number(inp.value);
+    out.textContent = s[key] + unit;
+    fill();
+    row.classList.toggle('set', s[key] !== def);
+    redraw();
+  };
+  inp.oninput = onInput;
+  // Double-tap the label to reset the slider.
+  lab.ondblclick = () => { s[key] = def; inp.value = String(def); onInput(); };
+  return row;
+}
+
 function renderSliders(): void {
   const s = state.settings;
   const rows: HTMLElement[] = [];
-  for (const [key, label, min, max, tab] of SLIDERS) {
-    if (tab !== state.tab) continue;
-    if (key === 'dirCouplers' && s.base.kind !== 'stock') continue;
-    const def = neutralSettings()[key];
-    const row = document.createElement('div');
-    row.className = 'row' + (s[key] !== def ? ' set' : '');
-    row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
-    const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
-    lab.textContent = label;
-    inp.value = String(s[key]);
-    inp.setAttribute('aria-label', label);
-    out.textContent = String(s[key]);
-    // Track fill runs from the neutral value to the current one.
-    const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
-    const fill = () => {
-      const a = pos(Math.min(def, s[key])), b = pos(Math.max(def, s[key]));
-      inp.style.setProperty('--a', a);
-      inp.style.setProperty('--b', b);
-    };
-    fill();
-    const onInput = (): void => {
-      s[key] = Number(inp.value);
-      out.textContent = String(s[key]);
-      fill();
-      row.classList.toggle('set', s[key] !== def);
-      redraw();
-    };
-    inp.oninput = onInput;
-    // Double-tap the label to reset the slider.
-    lab.ondblclick = () => { s[key] = def; inp.value = String(def); onInput(); };
-    rows.push(row);
+  for (const d of SLIDERS) {
+    if (d[4] !== state.tab) continue;
+    if (d[0] === 'dirCouplers' && s.base.kind !== 'stock') continue;
+    rows.push(sliderRow(d));
   }
   $('sliders').replaceChildren(...rows);
+}
+
+/** «Сила» of the chosen film, right under the looks: there whenever a film is on. */
+function renderAmount(): void {
+  const box = $('amount');
+  const on = state.settings.base.kind !== 'none';
+  box.hidden = !on;
+  box.replaceChildren(...(on ? SLIDERS.filter((d) => d[4] === 'look').map((d) => sliderRow(d, '%')) : []));
 }
 
 // Small previews of every look on the current photo, rendered with the same pipeline.
@@ -649,9 +671,45 @@ for (const [i, b] of [...document.querySelectorAll<HTMLButtonElement>('.tabs but
 
 // Press and hold the photo to see the original.
 const hold = (on: boolean): void => { if (state.bypass === on) return; state.bypass = on; $('badge').hidden = !on; redraw(); };
-view.addEventListener('pointerdown', () => hold(true));
+
+// Before/after split: the compare button turns it on, dragging anywhere on the photo moves it.
+/** Where the photo sits inside the canvas element (object-fit: contain). */
+function imageRect(): DOMRect {
+  const r = view.getBoundingClientRect();
+  const k = Math.min(r.width / view.width, r.height / view.height);
+  const w = view.width * k, h = view.height * k;
+  return new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
+}
+function placeSplit(): void {
+  const el = $('split');
+  el.hidden = state.split < 0 || view.hidden;
+  if (el.hidden) return;
+  const r = imageRect(), st = $('stage').getBoundingClientRect();
+  Object.assign(el.style, { left: `${r.left - st.left}px`, top: `${r.top - st.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  el.style.setProperty('--x', `${state.split * 100}%`);
+}
+function setSplit(on: boolean): void {
+  state.split = on ? 0.5 : -1;
+  const b = $('compare');
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  redraw();
+}
+const splitAt = (e: PointerEvent): void => {
+  const r = imageRect();
+  state.split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  redraw();
+};
+$('compare').onclick = () => setSplit(state.split < 0);
+view.addEventListener('pointerdown', (e) => {
+  if (state.split < 0) { hold(true); return; }
+  view.setPointerCapture(e.pointerId);
+  splitAt(e);
+});
+view.addEventListener('pointermove', (e) => { if (state.split >= 0 && view.hasPointerCapture(e.pointerId)) splitAt(e); });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) view.addEventListener(ev, () => hold(false));
 view.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('resize', placeSplit);
 
 const stage = $('stage');
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
@@ -702,5 +760,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !=
 
 await loadFilmSims();
 renderLooks();
+renderAmount();
 renderSliders();
 window.__film = { state, renderer, openFiles, runExport };   // for tests/e2e
