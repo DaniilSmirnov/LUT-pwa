@@ -7,6 +7,7 @@ import { Renderer, type Fx } from './render.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
 import { isHeif, heifInfo, type HeifInfo } from './heif.ts';
 import { installIosFixes } from './ios.ts';
+import { isRawName } from './raw-formats.ts';
 import type {
   RawMode, RawRequest, RawResponse, RawResult, EncodeRequest, EncodeResponse, HeifRequest, HeifResponse, HeifResult,
 } from './shared.ts';
@@ -18,8 +19,7 @@ const THUMB = 136;
 const CANVAS_LIMIT = 16_777_216;       // iOS Safari canvas area limit
 const QUALITY = 0.93;
 const PRESETS_KEY = 'film-pwa.presets.v1';
-const RAW_RE = /\.(arw|srf|sr2|dng|cr2|cr3|crw|nef|nrw|raf|orf|rw2|pef|srw|x3f|3fr|iiq|erf|kdc|mrw|mos)$/i;
-const isRaw = (f: File): boolean => RAW_RE.test(f.name);
+const isRaw = (f: File): boolean => isRawName(f.name);
 /** vendor/ (LibRaw, libheif, the JPEG encoder) as an absolute URL, for the workers. */
 const VENDOR = new URL('vendor/', document.baseURI).href;
 
