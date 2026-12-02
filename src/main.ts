@@ -312,7 +312,7 @@ function select(i: number): void {
 function renderStrip(): void {
   const strip = $('strip');
   strip.hidden = state.photos.length < 2;
-  $('exportAll').hidden = state.photos.length < 2;
+  $('exportAll').textContent = `Все ${state.photos.length} фото`;
   strip.replaceChildren(...state.photos.map((p, i) => {
     const b = document.createElement('button');
     b.className = i === state.current ? 'on' : '';
@@ -346,13 +346,15 @@ function renderLooks(): void {
   const nodes: HTMLElement[] = [];
   let group = '';
   for (const it of lookCatalog()) {
-    if (it.group !== group) {
-      group = it.group;
+    // «Мои» always follows «Оригинал» and starts with the tile that saves the current settings.
+    if (group === '' && it.group !== '' && !nodes.some((n) => n.id === 'save')) nodes.push(...myGroupHead());
+    if (it.group !== group && it.group !== 'Мои') {   // the «Мои» label comes from myGroupHead()
       const g = document.createElement('div');
       g.className = 'group';
-      g.textContent = group;
+      g.textContent = it.group;
       nodes.push(g);
     }
+    group = it.group;
     const b = document.createElement('button');
     b.className = 'look' + (it.key === state.selectedLook ? ' on' : '');
     b.dataset.key = it.key;
@@ -371,6 +373,19 @@ function renderLooks(): void {
     nodes.push(b);
   }
   box.replaceChildren(...nodes);
+}
+
+function myGroupHead(): HTMLElement[] {
+  const g = document.createElement('div');
+  g.className = 'group';
+  g.textContent = 'Мои';
+  const b = document.createElement('button');
+  b.id = 'save';
+  b.className = 'save-tile';
+  b.title = 'Сохранить текущие настройки как пресет';
+  b.innerHTML = '<div class="th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></div><span>Сохранить</span>';
+  b.onclick = savePreset;
+  return [g, b];
 }
 
 function confirmDelete(it: Look): boolean {
@@ -600,8 +615,13 @@ for (const id of ['file', 'file2']) {
   const input = $<HTMLInputElement>(id);
   input.onchange = () => { if (input.files) openFiles(input.files); input.value = ''; };
 }
-$('export').onclick = () => { if (state.current >= 0) runExport([state.photos[state.current]]); };
-$('exportAll').onclick = () => runExport(state.photos);
+// One export button: with several photos open it asks which ones.
+const exportPick = $<HTMLDialogElement>('exportPick');
+const exportCurrent = (): void => { if (state.current >= 0) runExport([state.photos[state.current]]); };
+$('export').onclick = () => { if (state.photos.length > 1) exportPick.showModal(); else exportCurrent(); };
+$('exportOne').onclick = () => { exportPick.close(); exportCurrent(); };
+$('exportAll').onclick = () => { exportPick.close(); runExport(state.photos); };
+$('exportCancel').onclick = () => exportPick.close();
 $('share').onclick = async () => {
   try { await navigator.share({ files: state.results }); $<HTMLDialogElement>('done').close(); } catch (e) {
     if (!(e instanceof Error && e.name === 'AbortError')) toast(e instanceof Error ? e.message : String(e));
@@ -609,8 +629,7 @@ $('share').onclick = async () => {
 };
 $('download').onclick = () => { download(state.results); $<HTMLDialogElement>('done').close(); };
 $('close').onclick = () => $<HTMLDialogElement>('done').close();
-$('reset').onclick = () => applyLook(lookCatalog()[0]);
-$('save').onclick = () => {
+function savePreset(): void {
   const name = window.prompt('Название пресета', `Мой ${baseName(state.settings)}`);
   if (!name) return;
   const id = Date.now().toString(36);
@@ -618,7 +637,7 @@ $('save').onclick = () => {
   state.selectedLook = `my:${id}`;
   renderLookThumbs();
   toast(`Пресет «${name}» сохранён`);
-};
+}
 for (const [i, b] of [...document.querySelectorAll<HTMLButtonElement>('.tabs button')].entries()) {
   b.onclick = () => {
     state.tab = b.dataset.tab as Tab;
