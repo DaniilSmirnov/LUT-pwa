@@ -41,7 +41,9 @@ async function exportFile(page: Page): Promise<{ name: string; bytes: Buffer }> 
 
 test('starts with the empty state and the full look catalogue', async ({ page }) => {
   await expect(page.locator('#empty')).toBeVisible();
-  await expect(page.locator('#export')).toBeDisabled();
+  // The card is the only way in: no toolbar (and no second «open» button) yet.
+  await expect(page.locator('#export')).toBeHidden();
+  await expect(page.locator('#title')).toBeHidden();
   const looks = JSON.parse(await (await page.request.get('looks/looks.json')).text()) as unknown[];
   // Оригинал + every Film Sim + 9 SpektraFilm stocks (Neutral is not listed)
   await expect(page.locator('#looks .look')).toHaveCount(1 + looks.length + 9);
@@ -69,14 +71,14 @@ test('JPEG: looks change the picture, holding shows the original', async ({ page
   await expect(page.locator('#badge')).toBeHidden();
   await expect.poll(() => canvasHash(page)).toBe(chrome);
 
-  // A slider changes the picture and marks the row; reset brings back the original.
+  // A slider changes the picture and marks the row; «Оригинал» brings back the original.
   await page.click('.tabs [data-tab="light"]');
   const row = page.locator('.row', { hasText: 'Экспозиция' });
   await row.locator('input').fill('60');
   await expect(row).toHaveClass(/\bset\b/);
   await expect(row.locator('output')).toHaveText('60');
   await expect.poll(() => canvasHash(page)).not.toBe(chrome);
-  await page.click('#reset');
+  await page.click('[data-key="none"]');
   await expect.poll(() => canvasHash(page)).toBe(original);
 });
 
@@ -154,13 +156,16 @@ test('HEIC: opens without a native decoder (libheif), upright, in sRGB, with the
   expect(graded.name).toBe('IMG_0001_classic-chrome.jpg');
 });
 
-test('several photos: the strip switches between them and «Экспорт всех» exports each', async ({ page }) => {
+test('several photos: the strip switches between them and export offers «все фото»', async ({ page }) => {
   await page.setInputFiles('#file', [JPEG, { ...JPEG, name: 'second.jpg', buffer: cameraJpeg(600, 900) }]);
   await expect(page.locator('#strip button')).toHaveCount(2);
   await expect(page.locator('#title')).toHaveText('DSC01234.JPG');
   await page.locator('#strip button').nth(1).click();
   await expect(page.locator('#title')).toHaveText('second.jpg');
   await page.click('[data-key="sim:velvia"]');
+  await page.click('#export');
+  await expect(page.locator('#exportPick[open]')).toBeVisible();
+  await expect(page.locator('#exportAll')).toHaveText('Все 2 фото');
   await page.click('#exportAll');
   await expect(page.locator('#done[open]')).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('#doneTitle')).toHaveText('Готово: 2 фото');

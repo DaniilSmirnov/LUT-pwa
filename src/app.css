@@ -123,6 +123,8 @@ button { font: inherit; color: inherit; }
 }
 
 /* ---------- top bar ---------- */
+/* Before a photo is open the card is the only thing to do: no toolbar. */
+body:not(.has-photo) .bar { display: none; }
 .bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px 6px; }
 .title {
   flex: 1; text-align: center; font-weight: 650; font-size: 16px; letter-spacing: -.01em;
@@ -141,9 +143,10 @@ button { font: inherit; color: inherit; }
   border-radius: var(--r-panel); padding: 32px 24px 24px;
   display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
 }
-.card strong { font-size: 21px; letter-spacing: -.01em; margin-top: 8px; }
-.card > span:not(.btn) { color: var(--muted); font-size: 13px; }
-.card .btn { margin-top: 14px; min-width: 160px; }
+.card strong { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin-top: 10px; }
+.card p { margin: -4px 0 0; font-size: 15px; }
+.card > span:not(.btn) { order: 1; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.card .btn { margin-top: 18px; min-width: 200px; min-height: 50px; font-size: 17px; }
 .lens {
   width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center;
   background: radial-gradient(circle at 50% 30%, #ffffff30, #ffffff08 70%);
@@ -162,7 +165,7 @@ button { font: inherit; color: inherit; }
   display: flex; gap: 6px; margin: 2px auto 8px; padding: 5px; max-width: calc(100% - 24px);
   border-radius: 999px; overflow-x: auto; scrollbar-width: none; align-self: center;
 }
-.strip::-webkit-scrollbar, .looks::-webkit-scrollbar, .papers::-webkit-scrollbar, .actions::-webkit-scrollbar { display: none; }
+.strip::-webkit-scrollbar, .looks::-webkit-scrollbar, .papers::-webkit-scrollbar { display: none; }
 .strip button { flex: none; padding: 0; border: 0; border-radius: 999px; overflow: hidden; background: none; cursor: pointer; opacity: .55; transition: opacity .2s, transform .35s var(--spring); }
 .strip button.on { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
 .strip button:active { transform: scale(1.08); }
@@ -171,11 +174,20 @@ button { font: inherit; color: inherit; }
 /* ---------- panel ---------- */
 .panel {
   margin: 0 8px calc(8px + var(--safe-b)); border-radius: var(--r-panel);
-  padding: 14px 0 12px;
+  padding: 14px 0 6px;
   background: var(--glass-fill), #1416184d;
 }
 .looks, .papers { display: flex; gap: 10px; overflow-x: auto; padding: 0 14px 10px; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 14px; }
 .group { flex: none; align-self: center; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; letter-spacing: .14em; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+/* «Сохранить» tile at the head of «Мои»: same size as a look, dashed glass outline. */
+.save-tile { flex: none; width: 66px; background: none; border: 0; padding: 0; cursor: pointer; text-align: center; scroll-snap-align: start; }
+.save-tile .th {
+  width: 66px; height: 66px; border-radius: 18px; display: grid; place-items: center;
+  border: 1.5px dashed #ffffff47; background: #ffffff0a; transition: transform .35s var(--spring);
+}
+.save-tile:active .th { transform: scale(1.07); }
+.save-tile svg { width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
+.save-tile span { display: block; font-size: 11px; margin-top: 5px; color: var(--muted); }
 .look { flex: none; width: 66px; background: none; border: 0; padding: 0; cursor: pointer; text-align: center; scroll-snap-align: start; }
 .look .th {
   width: 66px; height: 66px; border-radius: 18px; background: #ffffff14 center / cover;
@@ -231,8 +243,6 @@ input[type=range]::-moz-range-thumb { width: 30px; height: 20px; border-radius: 
 input[type=range]:active::-webkit-slider-thumb { transform: scale(1.35); background: #ffffffd0; }
 input[type=range]:active::-moz-range-thumb { transform: scale(1.35); }
 
-.actions { display: flex; gap: 8px; padding: 10px 14px 0; overflow-x: auto; scrollbar-width: none; }
-.actions .btn { font-size: 13px; min-height: 34px; padding: 0 14px; }
 
 /* ---------- sheet, toast ---------- */
 .sheet { border: 0; border-radius: var(--r-panel); color: var(--text); padding: 0; width: min(380px, calc(100% - 24px)); }

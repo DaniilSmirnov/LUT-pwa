@@ -33,9 +33,10 @@
   <label id="empty" class="empty">
     <div class="card glass">
       <div class="lens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
-      <strong>Выберите JPG или RAW</strong>
+      <strong>Плёнка</strong>
+      <p>Плёночные пресеты для ваших фото</p>
       <span>JPG, HEIC и RAW почти любой камеры. Можно перетащить сюда.<br>Фото не покидают телефон.</span>
-      <span class="btn tint">Открыть</span>
+      <span class="btn tint">Выбрать фото</span>
     </div>
     <input id="file2" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.heic,.heif,.3fr,.ari,.arw,.bay,.cap,.cr2,.cr3,.crw,.dcr,.dcs,.dng,.drf,.eip,.erf,.fff,.iiq,.k25,.kdc,.mdc,.mef,.mos,.mrw,.nef,.nrw,.orf,.ori,.pef,.ptx,.pxn,.qtk,.raf,.raw,.rdc,.rw2,.rwl,.sr2,.srf,.srw,.sti,.x3f" multiple hidden>
   </label>
@@ -54,12 +55,18 @@
     <button data-tab="detail">Детали</button>
   </div>
   <div id="sliders" class="sliders"></div>
-  <div class="actions">
-    <button class="btn ghost" id="reset">Сброс</button>
-    <button class="btn ghost" id="save">Сохранить пресет</button>
-    <button class="btn ghost" id="exportAll" hidden>Экспорт всех</button>
-  </div>
 </section>
+
+<dialog id="exportPick" class="sheet glass">
+  <div class="sheet-body">
+    <strong>Экспорт</strong>
+    <div class="sheet-actions">
+      <button class="btn tint" id="exportOne">Это фото</button>
+      <button class="btn ghost" id="exportAll">Все фото</button>
+      <button class="btn ghost" id="exportCancel">Отмена</button>
+    </div>
+  </div>
+</dialog>
 
 <dialog id="done" class="sheet glass">
   <div class="sheet-body">
