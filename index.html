@@ -41,6 +41,7 @@
 <main id="stage" class="stage">
   <canvas id="view" hidden></canvas>
   <div id="badge" class="badge glass" hidden>ОРИГИНАЛ</div>
+  <div id="grid" class="grid" hidden></div>
   <div id="split" class="split" hidden><i></i><span class="glass">ДО</span><span class="glass">ПОСЛЕ</span></div>
   <label id="empty" class="empty">
     <div class="card glass">
@@ -61,11 +62,12 @@
   <div id="looks" class="looks" role="listbox" aria-label="Пресеты"></div>
   <div id="papers" class="papers" hidden></div>
   <div id="amount" class="amount" hidden></div>
-  <div class="tabs" role="tablist" style="--i:0">
+  <div class="tabs" role="tablist" style="--i:0; --n:5">
     <button data-tab="film" class="on">Плёнка</button>
     <button data-tab="light">Свет</button>
     <button data-tab="color">Цвет</button>
     <button data-tab="detail">Детали</button>
+    <button data-tab="crop">Кадр</button>
   </div>
   <div id="sliders" class="sliders"></div>
 </section>

@@ -5,7 +5,7 @@
 export const N = 33;
 
 /** 'look' sliders sit under the row of looks rather than in a tab. */
-export type Tab = 'look' | 'film' | 'light' | 'color' | 'detail';
+export type Tab = 'look' | 'film' | 'light' | 'color' | 'detail' | 'crop';
 
 export type SliderKey =
   | 'strength' | 'dirCouplers' | 'halation' | 'grain' | 'grainSize' | 'fade'

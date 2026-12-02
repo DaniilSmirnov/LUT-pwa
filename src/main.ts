@@ -4,6 +4,7 @@ import {
   type Settings, type SliderDef, type Tab, type Cube,
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
+import { ASPECTS, geometry, isNoCrop, noCrop, pan, type Affine, type Crop } from './crop.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
 import { isHeif, heifInfo, type HeifInfo } from './heif.ts';
 import { installIosFixes } from './ios.ts';
@@ -55,6 +56,8 @@ interface Photo {
   raw?: boolean;
   /** Set for HEIC/HEIF: what the libheif fallback needs (the EXIF is in `exif`). */
   heif?: HeifInfo;
+  /** Framing of this photo (each photo has its own). */
+  crop?: Crop;
 }
 
 interface Look {
@@ -254,8 +257,9 @@ function redraw(): void {
     const p = state.photos[state.current];
     if (!p || state.exporting) return;
     await syncCube();
+    renderer.setCrop(cropMatrix(p));
     renderer.draw(fx(state.settings, state.bypass, state.split), Math.min(p.w, p.h));
-    placeSplit();
+    placeOverlays();
   });
 }
 
@@ -310,6 +314,7 @@ function select(i: number): void {
   $('ambient').style.backgroundImage = `url(${p.thumb})`;
   document.body.classList.add('has-photo');
   renderStrip();
+  if (state.tab === 'crop') renderSliders();
   redraw();
   renderLookThumbs();
 }
@@ -467,6 +472,7 @@ function sliderRow([key, label, min, max]: SliderDef, unit = ''): HTMLElement {
 }
 
 function renderSliders(): void {
+  if (state.tab === 'crop') { renderCrop(); return; }
   const s = state.settings;
   const rows: HTMLElement[] = [];
   for (const d of SLIDERS) {
@@ -483,6 +489,97 @@ function renderAmount(): void {
   const on = state.settings.base.kind !== 'none';
   box.hidden = !on;
   box.replaceChildren(...(on ? SLIDERS.filter((d) => d[4] === 'look').map((d) => sliderRow(d, '%')) : []));
+}
+
+// ---------- framing ----------
+
+const cropMatrix = (p: Photo): Affine | null => (isNoCrop(p.crop) ? null : geometry(p.crop!, p.w, p.h).m);
+
+/** Sets the current photo's framing (pulled back inside the photo) and redraws. */
+function setCrop(change: Partial<Crop>, rerender = true): void {
+  const p = state.photos[state.current];
+  if (!p) return;
+  p.crop = geometry({ ...(p.crop ?? noCrop()), ...change }, p.w, p.h).crop;
+  if (rerender) renderCrop();
+  redraw();
+}
+
+/** The «Кадр» tab: aspect chips (tap the chosen one again to turn it), a quarter turn, straightening, zoom. */
+function renderCrop(): void {
+  if (state.tab !== 'crop') return;
+  const p = state.photos[state.current];
+  if (!p) { $('sliders').replaceChildren(); return; }
+  const c = p.crop ?? noCrop();
+  const turnedLandscape = (c.turns % 2 === 1 ? p.h : p.w) >= (c.turns % 2 === 1 ? p.w : p.h);
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  for (const a of ASPECTS) {
+    const b = document.createElement('button');
+    let ratio = a.ratio;
+    if (ratio !== null) {
+      const on = c.aspect !== null && (Math.abs(c.aspect - ratio) < 1e-6 || Math.abs(c.aspect - 1 / ratio) < 1e-6);
+      // Follow the photo's orientation until the user turns the frame; label shows the frame as it is.
+      const cur = on ? c.aspect! : turnedLandscape ? Math.max(ratio, 1 / ratio) : Math.min(ratio, 1 / ratio);
+      const [x, y] = a.label.split(':').map(Number);
+      b.textContent = ratio === 1 ? a.label : cur >= 1 ? `${Math.max(x, y)}:${Math.min(x, y)}` : `${Math.min(x, y)}:${Math.max(x, y)}`;
+      b.className = on ? 'on' : '';
+      b.title = on && ratio !== 1 ? 'Нажмите ещё раз, чтобы повернуть рамку' : '';
+      ratio = on && ratio !== 1 ? 1 / cur : cur;
+      const r = ratio;
+      b.onclick = () => setCrop({ aspect: r, x: 0, y: 0 });
+    } else {
+      b.textContent = a.label;
+      b.className = c.aspect === null ? 'on' : '';
+      b.onclick = () => setCrop({ aspect: null, x: 0, y: 0 });
+    }
+    b.dataset.aspect = a.id;
+    chips.append(b);
+  }
+  const turn = document.createElement('button');
+  turn.id = 'turn';
+  turn.title = 'Повернуть на 90°';
+  turn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg> 90°';
+  turn.onclick = () => {
+    // A turned frame keeps its shape relative to the photo: swap a fixed aspect with it.
+    setCrop({ turns: (c.turns + 1) % 4, aspect: c.aspect === null ? null : 1 / c.aspect, x: 0, y: 0 });
+  };
+  chips.append(turn);
+  if (!isNoCrop(c)) {
+    const reset = document.createElement('button');
+    reset.id = 'cropReset';
+    reset.textContent = 'Сбросить';
+    reset.onclick = () => { p.crop = undefined; renderCrop(); redraw(); };
+    chips.append(reset);
+  }
+  const angle = rangeRow('Горизонт', -450, 450, Math.round(c.angle * 10), 0, (v) => `${(v / 10).toFixed(1).replace('.0', '')}°`,
+    (v) => setCrop({ angle: v / 10 }, false));
+  const zoom = rangeRow('Масштаб', 100, 400, Math.round(c.zoom * 100), 100, (v) => `${v}%`,
+    (v) => setCrop({ zoom: v / 100 }, false));
+  angle.querySelector('input')!.step = '5';
+  $('sliders').replaceChildren(chips, angle, zoom);
+}
+
+/** A slider row that is not a Settings key (framing). */
+function rangeRow(label: string, min: number, max: number, value: number, def: number,
+  show: (v: number) => string, set: (v: number) => void): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'row' + (value !== def ? ' set' : '');
+  row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
+  const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
+  lab.textContent = label;
+  inp.setAttribute('aria-label', label);
+  inp.value = String(value);
+  const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
+  const update = (v: number): void => {
+    out.textContent = show(v);
+    inp.style.setProperty('--a', pos(Math.min(def, v)));
+    inp.style.setProperty('--b', pos(Math.max(def, v)));
+    row.classList.toggle('set', v !== def);
+  };
+  update(value);
+  inp.oninput = () => { const v = Number(inp.value); update(v); set(v); };
+  lab.ondblclick = () => { inp.value = String(def); update(def); set(def); };
+  return row;
 }
 
 // Small previews of every look on the current photo, rendered with the same pipeline.
@@ -572,6 +669,7 @@ async function exportPhoto(p: Photo, label: string): Promise<File> {
     if (Math.max(w, h) > renderer.maxTex) throw new Error(`снимок ${w}×${h} больше, чем позволяет видеокарта`);
     await syncCube();
     renderer.setExportSource({ half: new Uint16Array(r.data) }, w, h);
+    renderer.setCrop(cropMatrix(p));
   } else {
     busy(`${label}: декодирую…`);
     await frame();
@@ -584,10 +682,12 @@ async function exportPhoto(p: Photo, label: string): Promise<File> {
     }
     await syncCube();
     renderer.setExportSource(src, w, h);
+    renderer.setCrop(cropMatrix(p));
     release(img);
   }
   busy(`${label}: накладываю плёнку…`);
   await frame();
+  [w, h] = renderer.outSize;
   const rgba = renderer.readFull(fx(state.settings));
   const cur = state.photos[state.current];
   renderer.setPreview(cur.preview, cur.preview.width, cur.preview.height);
@@ -671,6 +771,7 @@ for (const [i, b] of [...document.querySelectorAll<HTMLButtonElement>('.tabs but
     b.parentElement!.style.setProperty('--i', String(i));
     for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
     renderSliders();
+    placeOverlays();
   };
 }
 
@@ -685,13 +786,15 @@ function imageRect(): DOMRect {
   const w = view.width * k, h = view.height * k;
   return new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
 }
-function placeSplit(): void {
-  const el = $('split');
-  el.hidden = state.split < 0 || view.hidden;
-  if (el.hidden) return;
+/** The split line and the framing grid sit exactly over the photo. */
+function placeOverlays(): void {
   const r = imageRect(), st = $('stage').getBoundingClientRect();
-  Object.assign(el.style, { left: `${r.left - st.left}px`, top: `${r.top - st.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-  el.style.setProperty('--x', `${state.split * 100}%`);
+  const box = { left: `${r.left - st.left}px`, top: `${r.top - st.top}px`, width: `${r.width}px`, height: `${r.height}px` };
+  const split = $('split'), grid = $('grid');
+  split.hidden = state.split < 0 || view.hidden;
+  grid.hidden = state.tab !== 'crop' || view.hidden;
+  if (!split.hidden) { Object.assign(split.style, box); split.style.setProperty('--x', `${state.split * 100}%`); }
+  if (!grid.hidden) Object.assign(grid.style, box);
 }
 function setSplit(on: boolean): void {
   state.split = on ? 0.5 : -1;
@@ -706,15 +809,27 @@ const splitAt = (e: PointerEvent): void => {
   redraw();
 };
 $('compare').onclick = () => setSplit(state.split < 0);
+// On the «Кадр» tab dragging moves the picture inside the frame instead.
+let panFrom: { x: number; y: number } | null = null;
 view.addEventListener('pointerdown', (e) => {
+  if (state.tab === 'crop') { view.setPointerCapture(e.pointerId); panFrom = { x: e.clientX, y: e.clientY }; return; }
   if (state.split < 0) { hold(true); return; }
   view.setPointerCapture(e.pointerId);
   splitAt(e);
 });
-view.addEventListener('pointermove', (e) => { if (state.split >= 0 && view.hasPointerCapture(e.pointerId)) splitAt(e); });
+view.addEventListener('pointermove', (e) => {
+  if (!view.hasPointerCapture(e.pointerId)) return;
+  if (panFrom) {
+    const p = state.photos[state.current], r = imageRect();
+    p.crop = pan(p.crop ?? noCrop(), p.w, p.h, (e.clientX - panFrom.x) / r.width, (e.clientY - panFrom.y) / r.height);
+    panFrom = { x: e.clientX, y: e.clientY };
+    redraw();
+  } else if (state.split >= 0) splitAt(e);
+});
+view.addEventListener('pointerup', () => { if (panFrom) { panFrom = null; renderCrop(); } });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) view.addEventListener(ev, () => hold(false));
 view.addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('resize', placeSplit);
+addEventListener('resize', placeOverlays);
 
 const stage = $('stage');
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });

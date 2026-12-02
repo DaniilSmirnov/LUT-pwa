@@ -153,6 +153,22 @@ body:not(.has-photo) .bar { display: none; }
 }
 .split span:first-of-type { left: 10px; }
 .split span:last-of-type { right: 10px; }
+/* Rule-of-thirds grid over the photo while framing it. */
+.grid {
+  position: absolute; pointer-events: none; box-shadow: inset 0 0 0 1px #ffffffb3;
+  background:
+    linear-gradient(90deg, transparent calc(33.333% - .5px), #ffffff73 0 calc(33.333% + .5px), transparent 0 calc(66.666% - .5px), #ffffff73 0 calc(66.666% + .5px), transparent 0),
+    linear-gradient(180deg, transparent calc(33.333% - .5px), #ffffff73 0 calc(33.333% + .5px), transparent 0 calc(66.666% - .5px), #ffffff73 0 calc(66.666% + .5px), transparent 0);
+}
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 8px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button {
+  flex: none; border: 0; background: var(--faint); border-radius: 999px; padding: 7px 13px; min-height: 32px;
+  font-size: 13px; color: var(--muted); cursor: pointer; box-shadow: inset 0 0.5px 0 #ffffff1f;
+  transition: background-color .2s, color .2s;
+}
+.chips button.on { background: #ffffffe6; color: #111; font-weight: 600; }
+.chips svg { width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .btn.round.on { color: var(--accent-ink); background: linear-gradient(180deg, #5aa2ecf5 0%, #2f7bd0f0 100%); }
 
 .empty { width: min(360px, 100%); cursor: pointer; }
@@ -225,12 +241,12 @@ body:not(.has-photo) .bar { display: none; }
 
 /* Segmented control with a sliding lens. */
 .tabs {
-  position: relative; display: grid; grid-template-columns: repeat(4, 1fr);
+  position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), 1fr);
   margin: 2px 14px 8px; padding: 3px; border-radius: 999px; background: #0000002e;
   box-shadow: inset 0 0.5px 1px #0006, inset 0 -0.5px 0 #ffffff1a;
 }
 .tabs::before {
-  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4);
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n, 4));
   border-radius: 999px; background: linear-gradient(180deg, #ffffff38, #ffffff1a);
   box-shadow: inset 0 1px 0.5px #ffffff66, inset 0 0 0 0.5px #ffffff2e, 0 2px 8px #0004;
   transform: translateX(calc(var(--i, 0) * 100%)); transition: transform .45s var(--spring);

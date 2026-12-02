@@ -155,6 +155,48 @@ test('JPEG: export keeps the size and the camera EXIF', async ({ page }) => {
   await expect(page.locator('#doneText')).toContainText('DSC01234_kodak-portra-400.jpg');
 });
 
+test('«Кадр»: aspect, quarter turn and straightening reach the export', async ({ page }) => {
+  await open(page, JPEG);
+  await page.click('.tabs [data-tab="crop"]');
+  await expect(page.locator('#grid')).toBeVisible();
+  // Landscape photo: 4:5 is offered as 5:4; tapping it again turns the frame.
+  const chip = page.locator('[data-aspect="4:5"]');
+  await expect(chip).toHaveText('5:4');
+  await page.click('[data-aspect="1:1"]');
+  await expect.poll(() => page.evaluate(() => { const v = document.getElementById('view') as HTMLCanvasElement; return v.width === v.height; })).toBe(true);
+  let out = await exportFile(page);
+  expect(jpegSize(out.bytes)).toEqual([800, 800]);
+
+  await chip.click();
+  await expect(chip).toHaveText('5:4');
+  await chip.click();
+  await expect(chip).toHaveText('4:5');
+  out = await exportFile(page);
+  expect(jpegSize(out.bytes)).toEqual([640, 800]);
+
+  // A quarter turn of the whole photo: «Исходный» becomes portrait.
+  await page.click('[data-aspect="orig"]');
+  await page.click('#turn');
+  out = await exportFile(page);
+  expect(jpegSize(out.bytes)).toEqual([800, 1200]);
+  // The top-left of the turned photo is the bottom-left of the original: dark (the scene darkens downwards).
+  const tl = await jpegPatch(page, out.bytes, 0.05, 0.05);
+  expect(Math.max(...tl)).toBeLessThan(90);
+
+  // Straightening crops in, keeps the aspect; «Сбросить» brings the full frame back.
+  await page.locator('.row', { hasText: 'Горизонт' }).locator('input').fill('100');
+  await expect(page.locator('.row', { hasText: 'Горизонт' }).locator('output')).toHaveText('10°');
+  out = await exportFile(page);
+  const [w, h] = jpegSize(out.bytes);
+  expect(w).toBeLessThan(800);
+  expect(w / h).toBeCloseTo(800 / 1200, 2);
+  await page.click('#cropReset');
+  out = await exportFile(page);
+  expect(jpegSize(out.bytes)).toEqual([1200, 800]);
+  await page.click('.tabs [data-tab="film"]');
+  await expect(page.locator('#grid')).toBeHidden();
+});
+
 test('RAW: LibRaw opens a DNG, export is full size with EXIF from the RAW', async ({ page }) => {
   await open(page, DNG);
   await expect(page.locator('#title')).toHaveText('DSC05678.DNG · RAW');
