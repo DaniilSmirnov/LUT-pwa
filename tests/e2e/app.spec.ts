@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { bayerDng, cameraJpeg, exifTag, jpegSize } from './fixtures.ts';
 
 const JPEG = { name: 'DSC01234.JPG', mimeType: 'image/jpeg', buffer: cameraJpeg(1200, 800) };
@@ -143,4 +143,25 @@ test('works offline once the service worker has cached the app', async ({ page, 
   await open(page, DNG);                      // the RAW worker and LibRaw come from the cache
   await expect(page.locator('#title')).toHaveText('DSC05678.DNG · RAW');
   await context.setOffline(false);
+});
+
+test('a new version takes over and reloads an idle page', async ({ page }) => {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.reload();                      // now the page starts out controlled, like an installed app
+  await page.waitForFunction(() => '__film' in window);
+  const before = await page.evaluate(() => caches.keys());
+  // "Deploy" a new version: same files, different cache version.
+  const path = new URL('../../dist/sw.js', import.meta.url);
+  const original = await readFile(path, 'utf8');
+  await writeFile(path, original.replace(/plenka-\$\{"([0-9a-f]+)"\}/, 'plenka-${"$1-next"}'));
+  try {
+    const reloaded = page.waitForEvent('framenavigated');
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+    await reloaded;
+    await page.waitForFunction(() => '__film' in window);
+    await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([`${before[0]}-next`]);
+  } finally {
+    await writeFile(path, original);
+  }
 });

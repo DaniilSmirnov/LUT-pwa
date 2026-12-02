@@ -12,7 +12,11 @@ const CACHE = `plenka-${__VERSION__}`;
 const FILES = ['./', ...__PRECACHE__];
 
 sw.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => sw.skipWaiting()));
+  // cache: 'reload' goes past the HTTP cache: GitHub Pages lets browsers keep
+  // files for 10 minutes, and a stale index.html next to fresh hashed assets
+  // would be precached as a broken pair.
+  const requests = FILES.map((f) => new Request(f, { cache: 'reload' }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(requests)).then(() => sw.skipWaiting()));
 });
 
 sw.addEventListener('activate', (e) => {
