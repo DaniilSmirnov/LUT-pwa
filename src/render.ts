@@ -7,6 +7,7 @@
 // so it never needs a full-size canvas (iOS caps canvases at 16.7 MP).
 
 import { N, type Cube } from './engine.ts';
+import { IDENTITY, outSize, type Affine } from './crop.ts';
 
 /** Per-render parameters of the spatial effects (slider values, 0..100 or -100..100). */
 export interface Fx {
@@ -19,6 +20,8 @@ export interface Fx {
   grainMono: boolean;
   vignette: number;
   bypass: boolean;
+  /** Before/after split: x (0..1 of the width) left of which the original shows; -1 = off. */
+  split?: number;
 }
 
 /** What the browser can upload as an 8-bit texture. */
@@ -78,10 +81,11 @@ void main() {
 const MAIN_FS = COMMON + `
 uniform sampler2D u_src, u_blur;
 uniform sampler3D u_lut;
-uniform vec4 u_region;    // tile -> image uv: x0, y0, w, h
-uniform vec2 u_size;      // size of the rendered image in pixels
+uniform vec4 u_region;    // tile -> output uv: x0, y0, w, h
+uniform vec3 u_xu, u_xv;  // output uv -> source uv (crop, turns, straightening)
+uniform vec2 u_size;      // size of the output image in pixels
 uniform vec2 u_srcTexel;
-uniform float u_flip, u_bypass, u_gain, u_halation, u_store, u_clarity, u_sharpen;
+uniform float u_flip, u_bypass, u_split, u_gain, u_halation, u_store, u_clarity, u_sharpen;
 uniform float u_grain, u_grainCell, u_grainMono, u_vignette, u_seed;
 
 uint hash(uvec3 v) {
@@ -106,9 +110,10 @@ vec3 softLight(vec3 b, vec3 s) {
 
 void main() {
   vec2 t = vec2(v_uv.x, u_flip > 0.5 ? 1.0 - v_uv.y : v_uv.y);
-  vec2 uv = u_region.xy + t * u_region.zw;
+  vec2 ouv = u_region.xy + t * u_region.zw;
+  vec2 uv = vec2(dot(u_xu, vec3(ouv, 1.0)), dot(u_xv, vec3(ouv, 1.0)));
   vec3 src = texture(u_src, uv).rgb;
-  if (u_bypass > 0.5) { o = vec4(src, 1.0); return; }
+  if (u_bypass > 0.5 || ouv.x < u_split) { o = vec4(src, 1.0); return; }
 
   vec3 lin = toLin(src) * u_gain;
   vec4 bl = texture(u_blur, uv);
@@ -128,7 +133,7 @@ void main() {
   }
   c = clamp(c, 0.0, 1.0);
 
-  vec2 px = uv * u_size;
+  vec2 px = ouv * u_size;
   if (u_grain > 0.0) {
     vec2 p = px / u_grainCell;
     float n1 = vnoise(p, 0u);
@@ -193,6 +198,8 @@ export class Renderer {
   /** Size of the image being rendered (preview or export source). */
   w = 0;
   h = 0;
+  /** Output uv -> source uv; setPreview() resets it. */
+  private xf: Affine = IDENTITY;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -252,6 +259,7 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.generateMipmap(gl.TEXTURE_2D);
     this.src = this.prepSrc;
+    this.xf = IDENTITY;
     this.pw = w; this.ph = h;
     this.w = w; this.h = h;
     this.blurKey = null;
@@ -274,6 +282,16 @@ export class Renderer {
     }
     this.src = this.exportSrc;
     this.w = w; this.h = h;
+  }
+
+  /** Crop/turn/straighten what is drawn and exported (null: the whole image). */
+  setCrop(m: Affine | null): void {
+    this.xf = m ?? IDENTITY;
+  }
+
+  /** Size of what draw() and readFull() produce for the current source and crop. */
+  get outSize(): [number, number] {
+    return outSize(this.xf, this.w, this.h);
   }
 
   dropExportSource(): void {
@@ -360,10 +378,15 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(u.u_src, 0); gl.uniform1i(u.u_blur, 1); gl.uniform1i(u.u_lut, 2);
     gl.uniform4f(u.u_region, ...region);
-    gl.uniform2f(u.u_size, this.w, this.h);
+    const [ow, oh] = this.outSize;
+    const m = this.xf;
+    gl.uniform3f(u.u_xu, m[0], m[2], m[4]);
+    gl.uniform3f(u.u_xv, m[1], m[3], m[5]);
+    gl.uniform2f(u.u_size, ow, oh);
     gl.uniform2f(u.u_srcTexel, 1 / this.w, 1 / this.h);
     gl.uniform1f(u.u_flip, flip ? 1 : 0);
     gl.uniform1f(u.u_bypass, fx.bypass ? 1 : 0);
+    gl.uniform1f(u.u_split, fx.split ?? -1);
     gl.uniform1f(u.u_gain, gain);
     gl.uniform1f(u.u_store, this.store);
     gl.uniform1f(u.u_halation, fx.halation > 0.5 ? (fx.halation / 100) * 1.15 : 0);
@@ -380,29 +403,31 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  /** Draw the whole image into the canvas (canvas size = image size). */
+  /** Draw the whole image into the canvas (canvas size = output size). */
   draw(fx: Fx, fullMinSide: number): void {
     const gl = this.gl;
-    if (this.canvas.width !== this.w || this.canvas.height !== this.h) {
-      this.canvas.width = this.w; this.canvas.height = this.h;
+    const [w, h] = this.outSize;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w; this.canvas.height = h;
     }
     this._main(fx, fullMinSide, [0, 0, 1, 1], true, () => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, this.w, this.h);
+      gl.viewport(0, 0, w, h);
     });
   }
 
-  /** Render the source at full size in tiles; returns RGBA rows, top first. */
+  /** Render the source at full size (cropped: outSize) in tiles; returns RGBA rows, top first. */
   readFull(fx: Fx, onProgress?: (done: number) => void): Uint8Array {
     const gl = this.gl;
-    const w = this.w, h = this.h;
+    const fullMinSide = Math.min(this.w, this.h);
+    const [w, h] = this.outSize;
     const out = new Uint8Array(w * h * 4);
     const tileH = Math.max(1, Math.min(h, Math.floor((8 << 20) / w)));
     const tile = this._tex(w, tileH, false);
     for (let y = 0; y < h; y += tileH) {
       const th = Math.min(tileH, h - y);
       // A tile of th rows maps to image rows y .. y+th (uv measured from the top).
-      this._main(fx, Math.min(w, h), [0, y / h, 1, th / h], false, () => this._target(tile, w, th));
+      this._main(fx, fullMinSide, [0, y / h, 1, th / h], false, () => this._target(tile, w, th));
       gl.readPixels(0, 0, w, th, gl.RGBA, gl.UNSIGNED_BYTE, out.subarray(y * w * 4, (y + th) * w * 4));
       onProgress?.((y + th) / h);
     }

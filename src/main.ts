@@ -1,9 +1,13 @@
 import {
-  SLIDERS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
-  loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName,
-  type Settings, type Tab, type Cube,
+  SLIDERS, EFFECTS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
+  loadFilmSims, simTable, normalizeSettings, grainScale, USER_LUTS, bakeCube, cubeKey, grainInfo, baseName,
+  type Settings, type SliderDef, type Tab, type Cube,
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
+import { parseCube, formatCube, encodePreset, decodePreset, fileStem } from './cube.ts';
+import { zip } from './zip.ts';
+import { loadUserLuts, addUserLut, deleteUserLut } from './lut-store.ts';
+import { ASPECTS, geometry, isNoCrop, noCrop, pan, type Affine, type Crop } from './crop.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
 import { isHeif, heifInfo, type HeifInfo } from './heif.ts';
 import { installIosFixes } from './ios.ts';
@@ -55,6 +59,8 @@ interface Photo {
   raw?: boolean;
   /** Set for HEIC/HEIF: what the libheif fallback needs (the EXIF is in `exif`). */
   heif?: HeifInfo;
+  /** Framing of this photo (each photo has its own). */
+  crop?: Crop;
 }
 
 interface Look {
@@ -76,6 +82,8 @@ interface State {
   selectedLook: string;
   cubeKey: string | null;
   bypass: boolean;
+  /** Before/after split position (0..1 of the width), -1 when the split view is off. */
+  split: number;
   /** Files from the last export. */
   results: File[];
   /** The GL context belongs to the export while true. */
@@ -90,6 +98,7 @@ const state: State = {
   selectedLook: 'none',
   cubeKey: null,
   bypass: false,
+  split: -1,
   results: [],
   exporting: false,
 };
@@ -220,7 +229,8 @@ async function openRaw(file: File): Promise<Omit<Photo, 'name' | 'file' | 'thumb
 // ---------- cube ----------
 
 async function cubeFor(s: Settings): Promise<Cube> {
-  const sim = s.base.kind === 'sim' ? await simTable(s.base.id) : null;
+  const sim = s.base.kind === 'sim' ? await simTable(s.base.id)
+    : s.base.kind === 'lut' ? USER_LUTS.get(s.base.id)?.table ?? null : null;
   return bakeCube(s, sim);
 }
 
@@ -234,11 +244,11 @@ async function syncCube(): Promise<void> {
   state.cubeKey = k;
 }
 
-function fx(s: Settings = state.settings, bypass = false): Fx {
+function fx(s: Settings = state.settings, bypass = false, split = -1): Fx {
   const g = grainInfo(s);
   return {
     exposure: s.exposure, halation: s.halation, clarity: s.clarity, sharpen: s.sharpen,
-    grain: s.grain, grainSize: g.size, grainMono: g.mono, vignette: s.vignette, bypass,
+    grain: s.grain, grainSize: g.size * grainScale(s.grainSize), grainMono: g.mono, vignette: s.vignette, bypass, split,
   };
 }
 
@@ -251,14 +261,23 @@ function redraw(): void {
     const p = state.photos[state.current];
     if (!p || state.exporting) return;
     await syncCube();
-    renderer.draw(fx(state.settings, state.bypass), Math.min(p.w, p.h));
+    renderer.setCrop(cropMatrix(p));
+    renderer.draw(fx(state.settings, state.bypass, state.split), Math.min(p.w, p.h));
+    placeOverlays();
   });
 }
 
 // ---------- opening photos ----------
 
+const isPresetFile = (f: File): boolean => /\.(cube|json)$/i.test(f.name);
+
 async function openFiles(files: Iterable<File> | ArrayLike<File>): Promise<void> {
-  const list = Array.from(files).filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
+  const all = Array.from(files);
+  // .cube and preset files dropped or shared along with photos go to «Мои».
+  const presets = all.filter(isPresetFile);
+  if (presets.length) await importFiles(presets);
+  if (presets.length === all.length) return;
+  const list = all.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
   if (!list.length) { toast('Это не похоже на фото'); return; }
   busy('Открываю…');
   const first = state.photos.length;
@@ -301,10 +320,12 @@ function select(i: number): void {
   $('empty').hidden = true;
   $('panel').hidden = false;
   $<HTMLButtonElement>('export').disabled = false;
+  $<HTMLButtonElement>('compare').disabled = false;
   $('title').textContent = p.raw ? `${p.name} · RAW` : p.name;
   $('ambient').style.backgroundImage = `url(${p.thumb})`;
   document.body.classList.add('has-photo');
   renderStrip();
+  if (state.tab === 'crop') renderSliders();
   redraw();
   renderLookThumbs();
 }
@@ -325,7 +346,10 @@ function renderStrip(): void {
 // ---------- looks ----------
 
 function loadPresets(): UserPreset[] {
-  try { return JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]'); } catch { return []; }
+  try {
+    const list: UserPreset[] = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
+    return list.map((p) => ({ ...p, settings: normalizeSettings(p.settings) }));
+  } catch { return []; }
 }
 function storePresets(list: UserPreset[]): void {
   try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); } catch { toast('Не удалось сохранить пресет'); }
@@ -333,7 +357,10 @@ function storePresets(list: UserPreset[]): void {
 
 function lookCatalog(): Look[] {
   const items: Look[] = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
-  for (const p of loadPresets()) items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
+  for (const p of loadPresets()) {
+    if (p.settings.base.kind === 'lut' && !USER_LUTS.has(p.settings.base.id)) continue;   // its LUT is gone
+    items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
+  }
   for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.group === 'Polaroid' ? l.name.replace(/^Polaroid /, '') : l.name, group: l.group || 'Film Sims', settings: filmSimSettings(l.id) });
   for (const s of STOCKS) {
     if (s.id !== 'neutral') items.push({ key: `stock:${s.id}`, name: s.name.replace(/^(Kodak|Fuji|Fujichrome|Ilford) /, ''), group: 'SpektraFilm', settings: stockDefaults(s.id) });
@@ -363,13 +390,9 @@ function renderLooks(): void {
     b.querySelector('span')!.textContent = it.name;
     const th = thumbCache.get(thumbKey(it));
     if (th) b.querySelector<HTMLElement>('.th')!.style.backgroundImage = `url(${th})`;
-    b.onclick = () => applyLook(it);
-    if (it.mine) {
-      b.oncontextmenu = (e) => {
-        e.preventDefault();
-        if (confirmDelete(it)) { storePresets(loadPresets().filter((p) => p.id !== it.mine)); renderLooks(); }
-      };
-    }
+    // An own preset: tap it again (or long-press / right-click) for share, .cube and delete.
+    b.onclick = () => { if (it.mine && state.selectedLook === it.key) openPresetSheet(it); else applyLook(it); };
+    if (it.mine) b.oncontextmenu = (e) => { e.preventDefault(); openPresetSheet(it); };
     nodes.push(b);
   }
   box.replaceChildren(...nodes);
@@ -385,19 +408,98 @@ function myGroupHead(): HTMLElement[] {
   b.title = 'Сохранить текущие настройки как пресет';
   b.innerHTML = '<div class="th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></div><span>Сохранить</span>';
   b.onclick = savePreset;
-  return [g, b];
+  const imp = document.createElement('button');
+  imp.id = 'import';
+  imp.className = 'save-tile';
+  imp.title = 'Импорт .cube или файла пресета';
+  imp.innerHTML = '<div class="th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg></div><span>Импорт</span>';
+  imp.onclick = () => $('importFile').click();
+  return [g, b, imp];
 }
 
-function confirmDelete(it: Look): boolean {
-  // A native confirm() is fine here: it only runs on an explicit long-press/right-click.
-  return window.confirm(`Удалить пресет «${it.name}»?`);
+// ---------- sharing presets, .cube in and out ----------
+
+/** The share sheet where there is one (phones), else a download. */
+async function shareOrDownload(files: File[]): Promise<void> {
+  if (navigator.canShare?.({ files })) {
+    try { await navigator.share({ files }); return; } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return;
+    }
+  }
+  download(files);
+}
+
+const presetSheet = $<HTMLDialogElement>('presetSheet');
+let sheetLook: Look | null = null;
+function openPresetSheet(it: Look): void {
+  sheetLook = it;
+  $('presetName').textContent = it.name;
+  presetSheet.showModal();
+}
+
+async function sharePreset(it: Look): Promise<void> {
+  const lut = it.settings.base.kind === 'lut' ? USER_LUTS.get(it.settings.base.id) : undefined;
+  const text = encodePreset({ name: it.name, settings: it.settings, lut });
+  await shareOrDownload([new File([text], `${fileStem(it.name)}.plenka.json`, { type: 'application/json' })]);
+}
+
+/** The look's colour as a .cube for other editors (grain, halation and the other spatial effects stay out). */
+async function exportCube(it: Look): Promise<void> {
+  const text = formatCube(it.name, await cubeFor(it.settings));
+  await shareOrDownload([new File([text], `${fileStem(it.name)}.cube`, { type: 'text/plain' })]);
+}
+
+function deletePreset(it: Look): void {
+  const rest = loadPresets().filter((p) => p.id !== it.mine);
+  storePresets(rest);
+  const b = it.settings.base;
+  if (b.kind === 'lut' && !rest.some((p) => p.settings.base.kind === 'lut' && p.settings.base.id === b.id)) deleteUserLut(b.id);
+  if (state.selectedLook === it.key) state.selectedLook = '';
+  renderLooks();
+  toast(`Пресет «${it.name}» удалён`);
+}
+
+/** .cube files and preset files: each becomes a preset in «Мои»; the last one is applied. */
+async function importFiles(files: File[]): Promise<void> {
+  const added: UserPreset[] = [];
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      const stem = f.name.replace(/(\.plenka)?\.[^.]+$/i, '');
+      let name: string, settings: Settings;
+      if (/^\s*\{/.test(text)) {
+        const p = decodePreset(text);
+        name = p.name;
+        settings = p.settings;
+        if (p.lut) settings.base = { kind: 'lut', id: await addUserLut(p.lut.name, p.lut.table) };
+      } else {
+        const c = parseCube(text);
+        name = (c.title || stem).slice(0, 60);
+        settings = neutralSettings();
+        settings.base = { kind: 'lut', id: await addUserLut(name, c.table) };
+      }
+      added.push({ id: `${Date.now().toString(36)}${added.length}`, name, settings });
+    } catch (e) {
+      console.warn(e);
+      toast(`${f.name}: ${e instanceof Error ? e.message : e}`, 5000);
+    }
+  }
+  if (!added.length) return;
+  storePresets([...added.reverse(), ...loadPresets()]);
+  toast(added.length === 1 ? `Пресет «${added[0].name}» добавлен в «Мои»` : `${added.length} пресета добавлены в «Мои»`);
+  const last = lookCatalog().find((l) => l.mine === added[0].id);
+  if (last && state.photos.length) applyLook(last);
+  if (state.photos.length) renderLookThumbs(); else renderLooks();
 }
 
 function applyLook(it: Look): void {
+  const keep = state.settings;
   state.settings = structuredClone(it.settings);
+  for (const k of EFFECTS) state.settings[k] = keep[k];
   state.selectedLook = it.key;
   for (const b of $('looks').querySelectorAll<HTMLElement>('.look')) b.classList.toggle('on', b.dataset.key === it.key);
   renderPapers();
+  renderAmount();
   renderSliders();
   redraw();
 }
@@ -420,42 +522,150 @@ function renderPapers(): void {
   }));
 }
 
+/** One slider row bound to state.settings[key]. */
+function sliderRow([key, label, min, max]: SliderDef, unit = ''): HTMLElement {
+  const s = state.settings;
+  const def = neutralSettings()[key];
+  // A percentage fills from its minimum, like a level; the others from their neutral value.
+  const from = unit === '%' ? min : def;
+  const row = document.createElement('div');
+  row.className = 'row' + (s[key] !== def ? ' set' : '');
+  row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
+  const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
+  lab.textContent = label;
+  inp.value = String(s[key]);
+  inp.setAttribute('aria-label', label);
+  out.textContent = s[key] + unit;
+  // Track fill runs from the neutral value to the current one.
+  const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
+  const fill = () => {
+    const a = pos(Math.min(from, s[key])), b = pos(Math.max(from, s[key]));
+    inp.style.setProperty('--a', a);
+    inp.style.setProperty('--b', b);
+  };
+  fill();
+  const onInput = (): void => {
+    s[key] = Number(inp.value);
+    out.textContent = s[key] + unit;
+    fill();
+    row.classList.toggle('set', s[key] !== def);
+    redraw();
+  };
+  inp.oninput = onInput;
+  // Double-tap the label to reset the slider.
+  lab.ondblclick = () => { s[key] = def; inp.value = String(def); onInput(); };
+  return row;
+}
+
 function renderSliders(): void {
+  if (state.tab === 'crop') { renderCrop(); return; }
   const s = state.settings;
   const rows: HTMLElement[] = [];
-  for (const [key, label, min, max, tab] of SLIDERS) {
-    if (tab !== state.tab) continue;
-    if (key === 'dirCouplers' && s.base.kind !== 'stock') continue;
-    const def = neutralSettings()[key];
-    const row = document.createElement('div');
-    row.className = 'row' + (s[key] !== def ? ' set' : '');
-    row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
-    const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
-    lab.textContent = label;
-    inp.value = String(s[key]);
-    inp.setAttribute('aria-label', label);
-    out.textContent = String(s[key]);
-    // Track fill runs from the neutral value to the current one.
-    const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
-    const fill = () => {
-      const a = pos(Math.min(def, s[key])), b = pos(Math.max(def, s[key]));
-      inp.style.setProperty('--a', a);
-      inp.style.setProperty('--b', b);
-    };
-    fill();
-    const onInput = (): void => {
-      s[key] = Number(inp.value);
-      out.textContent = String(s[key]);
-      fill();
-      row.classList.toggle('set', s[key] !== def);
-      redraw();
-    };
-    inp.oninput = onInput;
-    // Double-tap the label to reset the slider.
-    lab.ondblclick = () => { s[key] = def; inp.value = String(def); onInput(); };
-    rows.push(row);
+  for (const d of SLIDERS) {
+    if (d[4] !== state.tab) continue;
+    if (d[0] === 'dirCouplers' && s.base.kind !== 'stock') continue;
+    rows.push(sliderRow(d));
   }
   $('sliders').replaceChildren(...rows);
+}
+
+/** «Сила» of the chosen film, right under the looks: there whenever a film is on. */
+function renderAmount(): void {
+  const box = $('amount');
+  const on = state.settings.base.kind !== 'none';
+  box.hidden = !on;
+  box.replaceChildren(...(on ? SLIDERS.filter((d) => d[4] === 'look').map((d) => sliderRow(d, '%')) : []));
+}
+
+// ---------- framing ----------
+
+const cropMatrix = (p: Photo): Affine | null => (isNoCrop(p.crop) ? null : geometry(p.crop!, p.w, p.h).m);
+
+/** Sets the current photo's framing (pulled back inside the photo) and redraws. */
+function setCrop(change: Partial<Crop>, rerender = true): void {
+  const p = state.photos[state.current];
+  if (!p) return;
+  p.crop = geometry({ ...(p.crop ?? noCrop()), ...change }, p.w, p.h).crop;
+  if (rerender) renderCrop();
+  redraw();
+}
+
+/** The «Кадр» tab: aspect chips (tap the chosen one again to turn it), a quarter turn, straightening, zoom. */
+function renderCrop(): void {
+  if (state.tab !== 'crop') return;
+  const p = state.photos[state.current];
+  if (!p) { $('sliders').replaceChildren(); return; }
+  const c = p.crop ?? noCrop();
+  const turnedLandscape = (c.turns % 2 === 1 ? p.h : p.w) >= (c.turns % 2 === 1 ? p.w : p.h);
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  for (const a of ASPECTS) {
+    const b = document.createElement('button');
+    let ratio = a.ratio;
+    if (ratio !== null) {
+      const on = c.aspect !== null && (Math.abs(c.aspect - ratio) < 1e-6 || Math.abs(c.aspect - 1 / ratio) < 1e-6);
+      // Follow the photo's orientation until the user turns the frame; label shows the frame as it is.
+      const cur = on ? c.aspect! : turnedLandscape ? Math.max(ratio, 1 / ratio) : Math.min(ratio, 1 / ratio);
+      const [x, y] = a.label.split(':').map(Number);
+      b.textContent = ratio === 1 ? a.label : cur >= 1 ? `${Math.max(x, y)}:${Math.min(x, y)}` : `${Math.min(x, y)}:${Math.max(x, y)}`;
+      b.className = on ? 'on' : '';
+      b.title = on && ratio !== 1 ? 'Нажмите ещё раз, чтобы повернуть рамку' : '';
+      ratio = on && ratio !== 1 ? 1 / cur : cur;
+      const r = ratio;
+      b.onclick = () => setCrop({ aspect: r, x: 0, y: 0 });
+    } else {
+      b.textContent = a.label;
+      b.className = c.aspect === null ? 'on' : '';
+      b.onclick = () => setCrop({ aspect: null, x: 0, y: 0 });
+    }
+    b.dataset.aspect = a.id;
+    chips.append(b);
+  }
+  const turn = document.createElement('button');
+  turn.id = 'turn';
+  turn.title = 'Повернуть на 90°';
+  turn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg> 90°';
+  turn.onclick = () => {
+    // A turned frame keeps its shape relative to the photo: swap a fixed aspect with it.
+    setCrop({ turns: (c.turns + 1) % 4, aspect: c.aspect === null ? null : 1 / c.aspect, x: 0, y: 0 });
+  };
+  chips.append(turn);
+  if (!isNoCrop(c)) {
+    const reset = document.createElement('button');
+    reset.id = 'cropReset';
+    reset.textContent = 'Сбросить';
+    reset.onclick = () => { p.crop = undefined; renderCrop(); redraw(); };
+    chips.append(reset);
+  }
+  const angle = rangeRow('Горизонт', -450, 450, Math.round(c.angle * 10), 0, (v) => `${(v / 10).toFixed(1).replace('.0', '')}°`,
+    (v) => setCrop({ angle: v / 10 }, false));
+  const zoom = rangeRow('Масштаб', 100, 400, Math.round(c.zoom * 100), 100, (v) => `${v}%`,
+    (v) => setCrop({ zoom: v / 100 }, false));
+  angle.querySelector('input')!.step = '5';
+  $('sliders').replaceChildren(chips, angle, zoom);
+}
+
+/** A slider row that is not a Settings key (framing). */
+function rangeRow(label: string, min: number, max: number, value: number, def: number,
+  show: (v: number) => string, set: (v: number) => void): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'row' + (value !== def ? ' set' : '');
+  row.innerHTML = `<label></label><input type="range" min="${min}" max="${max}" step="1"><output></output>`;
+  const [lab, inp, out] = row.children as unknown as [HTMLLabelElement, HTMLInputElement, HTMLOutputElement];
+  lab.textContent = label;
+  inp.setAttribute('aria-label', label);
+  inp.value = String(value);
+  const pos = (v: number): string => `${((v - min) / (max - min)) * 100}%`;
+  const update = (v: number): void => {
+    out.textContent = show(v);
+    inp.style.setProperty('--a', pos(Math.min(def, v)));
+    inp.style.setProperty('--b', pos(Math.max(def, v)));
+    row.classList.toggle('set', v !== def);
+  };
+  update(value);
+  inp.oninput = () => { const v = Number(inp.value); update(v); set(v); };
+  lab.ondblclick = () => { inp.value = String(def); update(def); set(def); };
+  return row;
 }
 
 // Small previews of every look on the current photo, rendered with the same pipeline.
@@ -545,6 +755,7 @@ async function exportPhoto(p: Photo, label: string): Promise<File> {
     if (Math.max(w, h) > renderer.maxTex) throw new Error(`снимок ${w}×${h} больше, чем позволяет видеокарта`);
     await syncCube();
     renderer.setExportSource({ half: new Uint16Array(r.data) }, w, h);
+    renderer.setCrop(cropMatrix(p));
   } else {
     busy(`${label}: декодирую…`);
     await frame();
@@ -557,10 +768,12 @@ async function exportPhoto(p: Photo, label: string): Promise<File> {
     }
     await syncCube();
     renderer.setExportSource(src, w, h);
+    renderer.setCrop(cropMatrix(p));
     release(img);
   }
   busy(`${label}: накладываю плёнку…`);
   await frame();
+  [w, h] = renderer.outSize;
   const rgba = renderer.readFull(fx(state.settings));
   const cur = state.photos[state.current];
   renderer.setPreview(cur.preview, cur.preview.width, cur.preview.height);
@@ -594,6 +807,8 @@ async function runExport(photos: Photo[]): Promise<void> {
   $('doneTitle').textContent = files.length > 1 ? `Готово: ${files.length} фото` : 'Готово';
   $('doneText').textContent = `${files.length === 1 ? files[0].name + ', ' : ''}${mb.toFixed(1)} МБ, ${((performance.now() - t0) / 1000).toFixed(1)} с`;
   $('share').hidden = !(navigator.canShare && navigator.canShare({ files }));
+  // A series downloads as one ZIP: browsers block or nag about a burst of downloads.
+  $('download').textContent = files.length > 1 ? 'Скачать ZIP' : 'Скачать';
   $<HTMLDialogElement>('done').showModal();
 }
 
@@ -627,8 +842,23 @@ $('share').onclick = async () => {
     if (!(e instanceof Error && e.name === 'AbortError')) toast(e instanceof Error ? e.message : String(e));
   }
 };
-$('download').onclick = () => { download(state.results); $<HTMLDialogElement>('done').close(); };
+$('download').onclick = async () => {
+  const files = state.results;
+  $<HTMLDialogElement>('done').close();
+  if (files.length < 2) { download(files); return; }
+  const entries = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  const d = new Date(), p2 = (n: number) => String(n).padStart(2, '0');
+  const name = `plenka-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.zip`;
+  download([new File([zip(entries)], name, { type: 'application/zip' })]);
+};
 $('close').onclick = () => $<HTMLDialogElement>('done').close();
+const importInput = $<HTMLInputElement>('importFile');
+importInput.onchange = () => { if (importInput.files) importFiles([...importInput.files]); importInput.value = ''; };
+const onSheet = (fn: (it: Look) => unknown) => () => { presetSheet.close(); if (sheetLook) fn(sheetLook); };
+$('presetShare').onclick = onSheet(sharePreset);
+$('presetCube').onclick = onSheet(exportCube);
+$('presetDelete').onclick = onSheet(deletePreset);
+$('presetCancel').onclick = () => presetSheet.close();
 function savePreset(): void {
   const name = window.prompt('Название пресета', `Мой ${baseName(state.settings)}`);
   if (!name) return;
@@ -644,14 +874,65 @@ for (const [i, b] of [...document.querySelectorAll<HTMLButtonElement>('.tabs but
     b.parentElement!.style.setProperty('--i', String(i));
     for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
     renderSliders();
+    placeOverlays();
   };
 }
 
 // Press and hold the photo to see the original.
 const hold = (on: boolean): void => { if (state.bypass === on) return; state.bypass = on; $('badge').hidden = !on; redraw(); };
-view.addEventListener('pointerdown', () => hold(true));
+
+// Before/after split: the compare button turns it on, dragging anywhere on the photo moves it.
+/** Where the photo sits inside the canvas element (object-fit: contain). */
+function imageRect(): DOMRect {
+  const r = view.getBoundingClientRect();
+  const k = Math.min(r.width / view.width, r.height / view.height);
+  const w = view.width * k, h = view.height * k;
+  return new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
+}
+/** The split line and the framing grid sit exactly over the photo. */
+function placeOverlays(): void {
+  const r = imageRect(), st = $('stage').getBoundingClientRect();
+  const box = { left: `${r.left - st.left}px`, top: `${r.top - st.top}px`, width: `${r.width}px`, height: `${r.height}px` };
+  const split = $('split'), grid = $('grid');
+  split.hidden = state.split < 0 || view.hidden;
+  grid.hidden = state.tab !== 'crop' || view.hidden;
+  if (!split.hidden) { Object.assign(split.style, box); split.style.setProperty('--x', `${state.split * 100}%`); }
+  if (!grid.hidden) Object.assign(grid.style, box);
+}
+function setSplit(on: boolean): void {
+  state.split = on ? 0.5 : -1;
+  const b = $('compare');
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  redraw();
+}
+const splitAt = (e: PointerEvent): void => {
+  const r = imageRect();
+  state.split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  redraw();
+};
+$('compare').onclick = () => setSplit(state.split < 0);
+// On the «Кадр» tab dragging moves the picture inside the frame instead.
+let panFrom: { x: number; y: number } | null = null;
+view.addEventListener('pointerdown', (e) => {
+  if (state.tab === 'crop') { view.setPointerCapture(e.pointerId); panFrom = { x: e.clientX, y: e.clientY }; return; }
+  if (state.split < 0) { hold(true); return; }
+  view.setPointerCapture(e.pointerId);
+  splitAt(e);
+});
+view.addEventListener('pointermove', (e) => {
+  if (!view.hasPointerCapture(e.pointerId)) return;
+  if (panFrom) {
+    const p = state.photos[state.current], r = imageRect();
+    p.crop = pan(p.crop ?? noCrop(), p.w, p.h, (e.clientX - panFrom.x) / r.width, (e.clientY - panFrom.y) / r.height);
+    panFrom = { x: e.clientX, y: e.clientY };
+    redraw();
+  } else if (state.split >= 0) splitAt(e);
+});
+view.addEventListener('pointerup', () => { if (panFrom) { panFrom = null; renderCrop(); } });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) view.addEventListener(ev, () => hold(false));
 view.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('resize', placeOverlays);
 
 const stage = $('stage');
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
@@ -668,6 +949,22 @@ declare global {
     __film?: unknown;
   }
 }
+// Shared from another app (Android share sheet): the service worker parked the files (sw.ts).
+async function takeShared(): Promise<void> {
+  if (!/[?&]shared\b/.test(location.search)) return;
+  history.replaceState(null, '', location.pathname);
+  if (!('caches' in window)) return;
+  const cache = await caches.open('share-target');
+  const files: File[] = [];
+  for (const req of await cache.keys()) {
+    const r = await cache.match(req);
+    if (!r) continue;
+    files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name') || 'photo.jpg'), { type: r.headers.get('content-type') || '' }));
+  }
+  await caches.delete('share-target');
+  if (files.length) await openFiles(files);
+}
+
 if (window.launchQueue) {
   window.launchQueue.setConsumer(async (params) => {
     const files = await Promise.all((params.files || []).map((h) => h.getFile()));
@@ -700,7 +997,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !=
   });
 }
 
-await loadFilmSims();
+await Promise.all([loadFilmSims(), loadUserLuts()]);
 renderLooks();
+renderAmount();
 renderSliders();
-window.__film = { state, renderer, openFiles, runExport };   // for tests/e2e
+window.__film = { state, renderer, openFiles, runExport };
+takeShared().catch((e) => console.warn('share', e));   // for tests/e2e

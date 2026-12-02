@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   N, SLIDERS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
-  loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName, type Settings,
+  loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName, normalizeSettings, grainScale, EFFECTS, type Settings,
 } from '../../src/engine.ts';
 import { readdir } from 'node:fs/promises';
 import { at, fetchPublic, lum, publicDir } from './helpers.ts';
@@ -19,7 +19,7 @@ describe('settings', () => {
   it('neutral settings: every slider at its neutral value, strength 100', () => {
     const s = neutralSettings();
     expect(s.base).toEqual({ kind: 'none', id: '' });
-    for (const [k] of SLIDERS) expect(s[k]).toBe(k === 'strength' ? 100 : 0);
+    for (const [k] of SLIDERS) expect(s[k]).toBe(k === 'strength' ? 100 : k === 'grainSize' ? 50 : 0);
     expect(isNeutral(s)).toBe(true);
   });
 
@@ -33,7 +33,7 @@ describe('settings', () => {
     expect(new Set(SLIDERS.map(([k]) => k)).size).toBe(SLIDERS.length);
     for (const [, , min, max, tab] of SLIDERS) {
       expect(min).toBeLessThan(max);
-      expect(['film', 'light', 'color', 'detail']).toContain(tab);
+      expect(['look', 'film', 'light', 'color', 'detail']).toContain(tab);
     }
   });
 
@@ -46,7 +46,7 @@ describe('settings', () => {
   it('cubeKey ignores the spatial sliders and nothing else', () => {
     const s = stockDefaults('gold_200');
     const k = cubeKey(s);
-    for (const x of ['halation', 'grain', 'clarity', 'sharpen', 'vignette', 'exposure'] as const) {
+    for (const x of ['halation', 'grain', 'grainSize', 'clarity', 'sharpen', 'vignette', 'exposure'] as const) {
       expect(cubeKey(with_(s, { [x]: 40 }))).toBe(k);
     }
     for (const x of ['contrast', 'warmth', 'fade', 'strength', 'dirCouplers'] as const) {
@@ -63,6 +63,25 @@ describe('settings', () => {
     expect(grainInfo(stockDefaults('ektar_100')).size).toBe(0.5);
     expect(grainInfo(filmSimSettings('acros')).mono).toBe(true);
     expect(grainInfo(neutralSettings())).toEqual({ size: 0.85, mono: false });
+  });
+
+  it('«Размер зерна» scales the cell ×0.5 .. ×2, neutral at 50', () => {
+    expect(grainScale(50)).toBe(1);
+    expect(grainScale(0)).toBe(0.5);
+    expect(grainScale(100)).toBe(2);
+    expect(EFFECTS).toEqual(['grain', 'grainSize', 'vignette']);
+  });
+
+  it('normalizeSettings fills sliders an older preset lacks and clamps the rest', () => {
+    const old = { ...stockDefaults('gold_200'), grain: 30 } as Partial<Settings>;
+    delete old.grainSize;
+    const s = normalizeSettings({ ...old, vignette: 400, exposure: Number.NaN });
+    expect(s.grainSize).toBe(50);
+    expect(s.grain).toBe(30);
+    expect(s.vignette).toBe(100);
+    expect(s.exposure).toBe(0);
+    expect(s.base).toEqual({ kind: 'stock', id: 'gold_200' });
+    expect(normalizeSettings({})).toEqual(neutralSettings());
   });
 });
 

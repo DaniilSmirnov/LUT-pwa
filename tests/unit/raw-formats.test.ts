@@ -36,4 +36,15 @@ describe('RAW formats', () => {
     const handled = new Set(manifest.file_handlers.flatMap((h) => Object.values(h.accept).flat()));
     for (const e of RAW_EXTENSIONS) expect(handled, e).toContain(`.${e}`);
   });
+
+  it('«Поделиться → Плёнка» takes photos, every RAW, .cube and preset files', () => {
+    const manifest = JSON.parse(read('public/manifest.webmanifest')) as {
+      share_target: { action: string; method: string; enctype: string; params: { files: { name: string; accept: string[] }[] } };
+    };
+    const st = manifest.share_target;
+    expect(st).toMatchObject({ action: './share-target', method: 'POST', enctype: 'multipart/form-data' });
+    expect(st.params.files[0].name).toBe('files');                     // what sw.ts reads
+    const accept = st.params.files[0].accept;
+    for (const e of [...RAW_EXTENSIONS.map((x) => `.${x}`), 'image/*', '.heic', '.cube', '.json']) expect(accept, e).toContain(e);
+  });
 });

@@ -4,10 +4,11 @@
 
 export const N = 33;
 
-export type Tab = 'film' | 'light' | 'color' | 'detail';
+/** 'look' sliders sit under the row of looks rather than in a tab. */
+export type Tab = 'look' | 'film' | 'light' | 'color' | 'detail' | 'crop';
 
 export type SliderKey =
-  | 'strength' | 'dirCouplers' | 'halation' | 'grain' | 'fade'
+  | 'strength' | 'dirCouplers' | 'halation' | 'grain' | 'grainSize' | 'fade'
   | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks'
   | 'warmth' | 'tint' | 'vibrance' | 'saturation'
   | 'clarity' | 'sharpen' | 'vignette';
@@ -15,7 +16,8 @@ export type SliderKey =
 /** key, label, min, max, tab */
 export type SliderDef = readonly [key: SliderKey, label: string, min: number, max: number, tab: Tab];
 
-export type BaseKind = 'none' | 'stock' | 'sim';
+/** 'lut': a .cube the user imported (USER_LUTS). */
+export type BaseKind = 'none' | 'stock' | 'sim' | 'lut';
 export interface LookBase { kind: BaseKind; id: string }
 
 /** Everything a preset stores: the film base, the paper and every slider. */
@@ -63,10 +65,9 @@ export interface FilmSim {
 
 /** Slider definitions: key, label, min, max, tab. Ranges follow the iOS app. */
 export const SLIDERS: readonly SliderDef[] = [
-  ['strength', 'Сила плёнки', 0, 100, 'film'],
+  ['strength', 'Сила', 0, 100, 'look'],
   ['dirCouplers', 'DIR-каплеры', 0, 100, 'film'],
   ['halation', 'Ореол', 0, 100, 'film'],
-  ['grain', 'Зерно', 0, 100, 'film'],
   ['fade', 'Выцветание', 0, 100, 'film'],
   ['exposure', 'Экспозиция', -100, 100, 'light'],
   ['contrast', 'Контраст', -100, 100, 'light'],
@@ -80,13 +81,33 @@ export const SLIDERS: readonly SliderDef[] = [
   ['saturation', 'Насыщенность', -100, 100, 'color'],
   ['clarity', 'Чёткость', -100, 100, 'detail'],
   ['sharpen', 'Резкость', 0, 100, 'detail'],
+  ['grain', 'Зерно', 0, 100, 'detail'],
+  ['grainSize', 'Размер зерна', 0, 100, 'detail'],
   ['vignette', 'Виньетка', 0, 100, 'detail'],
 ];
+
+/**
+ * Effects that belong to the photo, not to a look: picking a preset keeps them
+ * as they are (a preset still stores them, for the record).
+ */
+export const EFFECTS = ['grain', 'grainSize', 'vignette'] as const satisfies readonly SliderKey[];
+
+/** Grain cell size multiplier of the «Размер зерна» slider: ×0.5 .. ×1 (at 50) .. ×2. */
+export const grainScale = (v: number): number => 2 ** ((v - 50) / 50);
 
 export function neutralSettings(): Settings {
   const s = { base: { kind: 'none', id: '' }, paperId: 'endura' } as Settings;
   for (const [k] of SLIDERS) s[k] = 0;
   s.strength = 100;
+  s.grainSize = 50;
+  return s;
+}
+
+/** Settings from storage or a file: every key present (older presets lack the newer sliders). */
+export function normalizeSettings(x: Partial<Settings>): Settings {
+  const n = neutralSettings();
+  const s = { ...n, ...x, base: { ...n.base, ...x.base } } as Settings;
+  for (const [k, , min, max] of SLIDERS) s[k] = Number.isFinite(s[k]) ? Math.min(max, Math.max(min, Math.round(s[k]))) : n[k];
   return s;
 }
 
@@ -159,6 +180,8 @@ export const PAPER_BY_ID: Readonly<Record<string, Paper | undefined>> = Object.f
 // ---- Film Sims tables (looks/*.lut, uint16 RGB, red fastest) ----
 
 export const FILM_SIMS: FilmSim[] = [];    // filled by loadFilmSims()
+/** Imported .cube tables by id (filled by the app from its storage), resampled to N^3. */
+export const USER_LUTS = new Map<string, { name: string; table: Cube }>();
 const simTables = new Map<string, Cube>();            // id -> Float32Array (N^3 * 3)
 
 export async function loadFilmSims(base = './looks/'): Promise<FilmSim[]> {
@@ -196,6 +219,7 @@ export function grainInfo(s: Settings): GrainInfo {
 export function baseName(s: Settings): string {
   if (s.base.kind === 'stock') return STOCK_BY_ID[s.base.id]?.name ?? s.base.id;
   if (s.base.kind === 'sim') return FILM_SIMS.find((l) => l.id === s.base.id)?.name ?? s.base.id;
+  if (s.base.kind === 'lut') return USER_LUTS.get(s.base.id)?.name ?? 'LUT';
   return 'Без плёнки';
 }
 
@@ -287,7 +311,7 @@ function greyGain(stk: Stock, paper: Paper, dirK: number, paperContrast: number)
 /**
  * Bakes the pointwise part of the look (white balance, film base, paper, tone,
  * colour, fade) into an N^3 RGB float table in sRGB, red fastest.
- * `sim` is the Film Sim table when s.base.kind === 'sim'.
+ * `sim` is the Film Sim table when s.base.kind === 'sim', the imported LUT when 'lut'.
  */
 export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
   const paper = PAPER_BY_ID[s.paperId] ?? PAPERS[0];
@@ -313,7 +337,7 @@ export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
     }
   } else if (s.base.kind === 'sim') {
     mono = !!FILM_SIMS.find((l) => l.id === s.base.id)?.mono;
-  } else {
+  } else if (s.base.kind !== 'lut') {
     sim = null;
   }
   const dirK = (s.dirCouplers / 100) * 0.65;
@@ -393,6 +417,6 @@ export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
 /** Key of the settings that change the cube (spatial-only sliders excluded). */
 export function cubeKey(s: Settings): string {
   const k: Settings = { ...s, base: { ...s.base } };
-  for (const x of ['halation', 'grain', 'clarity', 'sharpen', 'vignette', 'exposure'] as const) k[x] = 0;
+  for (const x of ['halation', 'grain', 'grainSize', 'clarity', 'sharpen', 'vignette', 'exposure'] as const) k[x] = 0;
   return JSON.stringify(k);
 }
