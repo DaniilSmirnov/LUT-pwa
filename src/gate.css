@@ -1,0 +1,78 @@
+/* "Install the app" screen (src/gate.ts). Self-contained: it does not depend
+   on app.css, so the main screen's styles can change freely. */
+html.pwa-gate body > :not(#gate) { display: none !important; }
+html.pwa-gate, html.pwa-gate body { height: auto; min-height: 100%; overflow: auto; background: #0b0b0d; }
+
+.gate {
+  --g-text: #f5f5f7;
+  --g-muted: #f5f5f7a6;
+  --g-accent: #418fde;   /* Pantone 279 C */
+  --g-rim:
+    inset 0 1px 0.5px #ffffff59,
+    inset 0 -0.5px 0.5px #ffffff26,
+    inset 0 0 0 0.5px #ffffff2e;
+  position: relative; isolation: isolate;
+  min-height: 100vh; min-height: 100dvh;
+  display: grid; place-items: center;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
+  color: var(--g-text);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.gate::before {
+  content: ""; position: fixed; inset: -12%; z-index: -1;
+  background:
+    radial-gradient(40% 35% at 18% 22%, #418fde66, transparent 70%),
+    radial-gradient(45% 40% at 85% 30%, #5e5ce655, transparent 70%),
+    radial-gradient(50% 45% at 50% 95%, #30b0c74d, transparent 70%),
+    #0b0b0d;
+}
+.gate-card {
+  width: min(400px, 100%);
+  display: grid; justify-items: center; gap: 10px; text-align: center;
+  padding: 30px 22px 24px; border-radius: 32px;
+  background: linear-gradient(180deg, #ffffff24 0%, #ffffff0d 100%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8);
+  box-shadow: var(--g-rim), 0 10px 30px -6px #00000073;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .gate-card { background: #2a2a2ef2; }
+}
+.gate-icon { width: 84px; height: 84px; border-radius: 22px; box-shadow: 0 10px 26px -8px #000a; }
+.gate h1 { margin: 8px 0 0; font-size: 24px; letter-spacing: -.015em; }
+.gate-lead { margin: 0; color: var(--g-muted); font-size: 14px; max-width: 32ch; }
+.gate-btn {
+  margin-top: 8px; min-width: 180px; min-height: 46px; padding: 0 24px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  font: inherit; font-weight: 600; color: #fff; background: var(--g-accent);
+  box-shadow: inset 0 1px 0.5px #ffffff66, 0 8px 20px -6px #418fdeaa;
+  transition: transform .35s cubic-bezier(.3, 1.35, .45, 1);
+}
+.gate-btn:active { transform: scale(1.06); }
+.gate-steps { list-style: none; margin: 10px 0 0; padding: 0; width: 100%; display: grid; gap: 8px; text-align: left; counter-reset: step; }
+.gate-steps li {
+  display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 12px;
+  padding: 10px 14px 10px 10px; border-radius: 20px;
+  background: #ffffff0f; box-shadow: inset 0 0.5px 0 #ffffff26;
+  font-size: 14px;
+}
+.gate-steps b { font-weight: 600; }
+.gate-ico {
+  width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center;
+  background: #418fde2e; color: #8dbcf0;
+}
+.gate-ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.gate-done { margin: 10px 0 0; font-weight: 600; color: #8dbcf0; }
+/* iPhone Safari: the share button is in the bottom toolbar. */
+.gate-arrow {
+  position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  width: 14px; height: 14px; margin-left: -7px;
+  border-right: 2.5px solid var(--g-muted); border-bottom: 2.5px solid var(--g-muted);
+  transform: rotate(45deg); animation: gate-bob 1.6s ease-in-out infinite;
+}
+@media (min-width: 700px) { .gate-arrow { display: none; } }
+@keyframes gate-bob { 50% { translate: 0 6px; } }
+@media (prefers-reduced-motion: reduce) { .gate-arrow { animation: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  .gate-card { background: #232326; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

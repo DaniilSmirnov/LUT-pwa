@@ -15,6 +15,16 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/src/app.css">
+<link rel="stylesheet" href="/src/gate.css">
+<script>
+  // Outside the installed app, hide the app and let src/boot.ts show install instructions.
+  // Automated browsers (the tests) are let through; ?gate forces the gate.
+  (function () {
+    var installed = ['standalone', 'fullscreen', 'minimal-ui'].some(function (m) { return matchMedia('(display-mode: ' + m + ')').matches; })
+      || navigator.standalone === true;
+    if ((!installed && !navigator.webdriver) || /[?&]gate\b/.test(location.search)) document.documentElement.classList.add('pwa-gate');
+  })();
+</script>
 </head>
 <body>
 <div id="ambient" class="ambient" aria-hidden="true"></div>
@@ -81,6 +91,6 @@
 </dialog>
 
 <div id="toast" class="toast glass" hidden></div>
-<script type="module" src="/src/main.ts"></script>
+<script type="module" src="/src/boot.ts"></script>
 </body>
 </html>
