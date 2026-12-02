@@ -1,6 +1,6 @@
 import {
-  SLIDERS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
-  loadFilmSims, simTable, bakeCube, cubeKey, grainInfo, baseName,
+  SLIDERS, EFFECTS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
+  loadFilmSims, simTable, normalizeSettings, grainScale, bakeCube, cubeKey, grainInfo, baseName,
   type Settings, type SliderDef, type Tab, type Cube,
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
@@ -241,7 +241,7 @@ function fx(s: Settings = state.settings, bypass = false, split = -1): Fx {
   const g = grainInfo(s);
   return {
     exposure: s.exposure, halation: s.halation, clarity: s.clarity, sharpen: s.sharpen,
-    grain: s.grain, grainSize: g.size, grainMono: g.mono, vignette: s.vignette, bypass, split,
+    grain: s.grain, grainSize: g.size * grainScale(s.grainSize), grainMono: g.mono, vignette: s.vignette, bypass, split,
   };
 }
 
@@ -330,7 +330,10 @@ function renderStrip(): void {
 // ---------- looks ----------
 
 function loadPresets(): UserPreset[] {
-  try { return JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]'); } catch { return []; }
+  try {
+    const list: UserPreset[] = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
+    return list.map((p) => ({ ...p, settings: normalizeSettings(p.settings) }));
+  } catch { return []; }
 }
 function storePresets(list: UserPreset[]): void {
   try { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); } catch { toast('Не удалось сохранить пресет'); }
@@ -399,7 +402,9 @@ function confirmDelete(it: Look): boolean {
 }
 
 function applyLook(it: Look): void {
+  const keep = state.settings;
   state.settings = structuredClone(it.settings);
+  for (const k of EFFECTS) state.settings[k] = keep[k];
   state.selectedLook = it.key;
   for (const b of $('looks').querySelectorAll<HTMLElement>('.look')) b.classList.toggle('on', b.dataset.key === it.key);
   renderPapers();

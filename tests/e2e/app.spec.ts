@@ -116,10 +116,35 @@ test('compare: the split shows the original on the left, «Сила» fades the 
   await expect.poll(() => canvasHash(page)).toBe(original);
 });
 
+test('grain and vignette stay put when the look changes', async ({ page }) => {
+  await open(page, JPEG);
+  await page.click('[data-key="sim:classic-chrome"]');
+  await page.click('.tabs [data-tab="detail"]');
+  const grain = page.locator('.row', { hasText: /^Зерно/ }).locator('input');
+  const size = page.locator('.row', { hasText: 'Размер зерна' }).locator('input');
+  const vignette = page.locator('.row', { hasText: 'Виньетка' }).locator('input');
+  await expect(size).toHaveValue('50');
+  await grain.fill('35');
+  await size.fill('80');
+  await vignette.fill('25');
+  const before = await canvasHash(page);
+  await page.click('[data-key="stock:gold_200"]');
+  await expect(grain).toHaveValue('35');
+  await expect(size).toHaveValue('80');
+  await expect(vignette).toHaveValue('25');
+  await expect.poll(() => canvasHash(page)).not.toBe(before);
+  // Even «Оригинал» keeps them: they are effects of the photo, not of the look.
+  await page.click('[data-key="none"]');
+  await expect(grain).toHaveValue('35');
+  await size.fill('20');
+  await expect.poll(() => canvasHash(page)).not.toBe(before);
+});
+
 test('JPEG: export keeps the size and the camera EXIF', async ({ page }) => {
   await open(page, JPEG);
   await page.click('[data-key="stock:portra_400"]');
-  await page.locator('.row', { hasText: 'Зерно' }).locator('input').fill('40');
+  await page.click('.tabs [data-tab="detail"]');
+  await page.locator('.row', { hasText: /^Зерно/ }).locator('input').fill('40');
   const { name, bytes } = await exportFile(page);
   expect(name).toBe('DSC01234_kodak-portra-400.jpg');
   expect([bytes[0], bytes[1]]).toEqual([0xff, 0xd8]);
