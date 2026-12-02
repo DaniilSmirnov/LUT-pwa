@@ -5,6 +5,7 @@ import {
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
 import { parseCube, formatCube, encodePreset, decodePreset, fileStem } from './cube.ts';
+import { zip } from './zip.ts';
 import { loadUserLuts, addUserLut, deleteUserLut } from './lut-store.ts';
 import { ASPECTS, geometry, isNoCrop, noCrop, pan, type Affine, type Crop } from './crop.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
@@ -806,6 +807,8 @@ async function runExport(photos: Photo[]): Promise<void> {
   $('doneTitle').textContent = files.length > 1 ? `Готово: ${files.length} фото` : 'Готово';
   $('doneText').textContent = `${files.length === 1 ? files[0].name + ', ' : ''}${mb.toFixed(1)} МБ, ${((performance.now() - t0) / 1000).toFixed(1)} с`;
   $('share').hidden = !(navigator.canShare && navigator.canShare({ files }));
+  // A series downloads as one ZIP: browsers block or nag about a burst of downloads.
+  $('download').textContent = files.length > 1 ? 'Скачать ZIP' : 'Скачать';
   $<HTMLDialogElement>('done').showModal();
 }
 
@@ -839,7 +842,15 @@ $('share').onclick = async () => {
     if (!(e instanceof Error && e.name === 'AbortError')) toast(e instanceof Error ? e.message : String(e));
   }
 };
-$('download').onclick = () => { download(state.results); $<HTMLDialogElement>('done').close(); };
+$('download').onclick = async () => {
+  const files = state.results;
+  $<HTMLDialogElement>('done').close();
+  if (files.length < 2) { download(files); return; }
+  const entries = await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  const d = new Date(), p2 = (n: number) => String(n).padStart(2, '0');
+  const name = `plenka-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.zip`;
+  download([new File([zip(entries)], name, { type: 'application/zip' })]);
+};
 $('close').onclick = () => $<HTMLDialogElement>('done').close();
 const importInput = $<HTMLInputElement>('importFile');
 importInput.onchange = () => { if (importInput.files) importFiles([...importInput.files]); importInput.value = ''; };

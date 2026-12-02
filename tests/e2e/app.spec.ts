@@ -270,6 +270,15 @@ test('several photos: the strip switches between them and export offers «все
   await page.click('#exportAll');
   await expect(page.locator('#done[open]')).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('#doneTitle')).toHaveText('Готово: 2 фото');
+  // One ZIP with both, each in its own size, the look applied to the whole series.
+  await expect(page.locator('#download')).toHaveText('Скачать ZIP');
+  const dl = page.waitForEvent('download');
+  await page.click('#download');
+  const d = await dl;
+  expect(d.suggestedFilename()).toMatch(/^plenka-\d{8}-\d{4}\.zip$/);
+  const zipBytes = await readFile((await d.path())!);
+  const names = [...zipBytes.toString('latin1').matchAll(/PK\x01\x02[\s\S]{42}([^\x00]*?\.jpg)/g)].map((m) => m[1]);
+  expect(names).toEqual(['DSC01234_velvia.jpg', 'second_velvia.jpg']);
 });
 
 test('a saved preset survives a reload', async ({ page }) => {
