@@ -107,6 +107,15 @@ test('RAW: LibRaw opens a DNG, export is full size with EXIF from the RAW', asyn
   expect(exifTag(bytes, 0x0131)).toBe('Plenka PWA');
 });
 
+test('RAW: other camera formats go to LibRaw too, by extension', async ({ page }) => {
+  // The pickers offer them…
+  for (const ext of ['.cr2', '.rw2', '.orf', '.pef', '.x3f', '.3fr', '.iiq', '.raw'])
+    expect((await page.locator('#file').getAttribute('accept'))!.split(',')).toContain(ext);
+  // …and a TIFF-based RAW under another camera's extension opens as RAW (LibRaw looks at the content).
+  await open(page, { ...DNG, name: 'IMGP0042.PEF', mimeType: 'image/x-pentax-pef' });
+  await expect(page.locator('#title')).toHaveText('IMGP0042.PEF · RAW');
+});
+
 /** Mean RGB of a 12x12 patch at (fx, fy) of a JPEG, decoded by the browser. */
 const jpegPatch = (page: Page, bytes: Buffer, fx: number, fy: number) => page.evaluate(async ({ b64, fx, fy }) => {
   const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
