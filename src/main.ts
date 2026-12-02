@@ -949,6 +949,22 @@ declare global {
     __film?: unknown;
   }
 }
+// Shared from another app (Android share sheet): the service worker parked the files (sw.ts).
+async function takeShared(): Promise<void> {
+  if (!/[?&]shared\b/.test(location.search)) return;
+  history.replaceState(null, '', location.pathname);
+  if (!('caches' in window)) return;
+  const cache = await caches.open('share-target');
+  const files: File[] = [];
+  for (const req of await cache.keys()) {
+    const r = await cache.match(req);
+    if (!r) continue;
+    files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name') || 'photo.jpg'), { type: r.headers.get('content-type') || '' }));
+  }
+  await caches.delete('share-target');
+  if (files.length) await openFiles(files);
+}
+
 if (window.launchQueue) {
   window.launchQueue.setConsumer(async (params) => {
     const files = await Promise.all((params.files || []).map((h) => h.getFile()));
@@ -985,4 +1001,5 @@ await Promise.all([loadFilmSims(), loadUserLuts()]);
 renderLooks();
 renderAmount();
 renderSliders();
-window.__film = { state, renderer, openFiles, runExport };   // for tests/e2e
+window.__film = { state, renderer, openFiles, runExport };
+takeShared().catch((e) => console.warn('share', e));   // for tests/e2e

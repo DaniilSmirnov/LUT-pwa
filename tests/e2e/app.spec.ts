@@ -372,6 +372,29 @@ test('works offline once the service worker has cached the app', async ({ page, 
   await context.setOffline(false);
 });
 
+test('«Поделиться → Плёнка»: files POSTed to the share target open in the app', async ({ page }) => {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller && '__film' in window);
+  // What Android does: a multipart POST navigation to the manifest's share_target action.
+  await page.evaluate(() => {
+    const f = document.createElement('form');
+    f.method = 'POST'; f.enctype = 'multipart/form-data'; f.action = 'share-target';
+    f.innerHTML = '<input type="file" name="files" multiple>';
+    f.id = 'shareForm';
+    document.body.append(f);
+  });
+  await page.setInputFiles('#shareForm input', [JPEG, { ...JPEG, name: 'shared-2.jpg', buffer: cameraJpeg(400, 600) }]);
+  const nav = page.waitForURL(/\/$/);
+  await page.evaluate(() => (document.getElementById('shareForm') as HTMLFormElement).submit());
+  await nav;
+  await page.waitForFunction(() => '__film' in window);
+  await expect(page.locator('#strip button')).toHaveCount(2);
+  await expect(page.locator('#title')).toHaveText('DSC01234.JPG');
+  expect(new URL(page.url()).search).toBe('');                         // ?shared is cleaned up
+  expect(await page.evaluate(() => caches.has('share-target'))).toBe(false);
+});
+
 test('a new version takes over and reloads an idle page', async ({ page }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);

@@ -25,8 +25,28 @@ sw.addEventListener('activate', (e) => {
     .then(() => sw.clients.claim()));
 });
 
+// «Поделиться → Плёнка» on Android (manifest share_target): the files arrive as
+// a POST here. Park them in a cache the page reads on ./?shared, then send the
+// app there. Not «plenka-…»: activate would drop it as an old version.
+const SHARE_CACHE = 'share-target';
+async function receiveShare(req: Request): Promise<Response> {
+  const form = await req.formData();
+  const files = form.getAll('files').filter((f): f is File => f instanceof File && f.size > 0);
+  await caches.delete(SHARE_CACHE);
+  const cache = await caches.open(SHARE_CACHE);
+  await Promise.all(files.map((f, i) => cache.put(new URL(`shared/${i}`, sw.registration.scope).href, new Response(f, {
+    headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name) },
+  }))));
+  return Response.redirect(new URL('./?shared', sw.registration.scope).href, 303);
+}
+
 sw.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  if (e.request.method === 'POST' && url.origin === location.origin && url.pathname.endsWith('/share-target')) {
+    e.respondWith(receiveShare(e.request).catch(() => Response.redirect(new URL('./', sw.registration.scope).href, 303)));
+    return;
+  }
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // ignoreVary: the build's <script>/<link> carry `crossorigin`, so the page asks
   // for them with an Origin header the precache request did not have. A server
   // that answers with `Vary: Origin` would make every cached asset miss offline.
