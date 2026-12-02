@@ -1,9 +1,11 @@
 import {
   SLIDERS, EFFECTS, STOCKS, PAPERS, FILM_SIMS, neutralSettings, isNeutral, stockDefaults, filmSimSettings,
-  loadFilmSims, simTable, normalizeSettings, grainScale, bakeCube, cubeKey, grainInfo, baseName,
+  loadFilmSims, simTable, normalizeSettings, grainScale, USER_LUTS, bakeCube, cubeKey, grainInfo, baseName,
   type Settings, type SliderDef, type Tab, type Cube,
 } from './engine.ts';
 import { Renderer, type Fx } from './render.ts';
+import { parseCube, formatCube, encodePreset, decodePreset, fileStem } from './cube.ts';
+import { loadUserLuts, addUserLut, deleteUserLut } from './lut-store.ts';
 import { ASPECTS, geometry, isNoCrop, noCrop, pan, type Affine, type Crop } from './crop.ts';
 import { readExif, withExif, buildExif } from './exif.ts';
 import { isHeif, heifInfo, type HeifInfo } from './heif.ts';
@@ -226,7 +228,8 @@ async function openRaw(file: File): Promise<Omit<Photo, 'name' | 'file' | 'thumb
 // ---------- cube ----------
 
 async function cubeFor(s: Settings): Promise<Cube> {
-  const sim = s.base.kind === 'sim' ? await simTable(s.base.id) : null;
+  const sim = s.base.kind === 'sim' ? await simTable(s.base.id)
+    : s.base.kind === 'lut' ? USER_LUTS.get(s.base.id)?.table ?? null : null;
   return bakeCube(s, sim);
 }
 
@@ -265,8 +268,15 @@ function redraw(): void {
 
 // ---------- opening photos ----------
 
+const isPresetFile = (f: File): boolean => /\.(cube|json)$/i.test(f.name);
+
 async function openFiles(files: Iterable<File> | ArrayLike<File>): Promise<void> {
-  const list = Array.from(files).filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
+  const all = Array.from(files);
+  // .cube and preset files dropped or shared along with photos go to «Мои».
+  const presets = all.filter(isPresetFile);
+  if (presets.length) await importFiles(presets);
+  if (presets.length === all.length) return;
+  const list = all.filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || isRaw(f));
   if (!list.length) { toast('Это не похоже на фото'); return; }
   busy('Открываю…');
   const first = state.photos.length;
@@ -346,7 +356,10 @@ function storePresets(list: UserPreset[]): void {
 
 function lookCatalog(): Look[] {
   const items: Look[] = [{ key: 'none', name: 'Оригинал', group: '', settings: neutralSettings() }];
-  for (const p of loadPresets()) items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
+  for (const p of loadPresets()) {
+    if (p.settings.base.kind === 'lut' && !USER_LUTS.has(p.settings.base.id)) continue;   // its LUT is gone
+    items.push({ key: `my:${p.id}`, name: p.name, group: 'Мои', settings: p.settings, mine: p.id });
+  }
   for (const l of FILM_SIMS) items.push({ key: `sim:${l.id}`, name: l.group === 'Polaroid' ? l.name.replace(/^Polaroid /, '') : l.name, group: l.group || 'Film Sims', settings: filmSimSettings(l.id) });
   for (const s of STOCKS) {
     if (s.id !== 'neutral') items.push({ key: `stock:${s.id}`, name: s.name.replace(/^(Kodak|Fuji|Fujichrome|Ilford) /, ''), group: 'SpektraFilm', settings: stockDefaults(s.id) });
@@ -376,13 +389,9 @@ function renderLooks(): void {
     b.querySelector('span')!.textContent = it.name;
     const th = thumbCache.get(thumbKey(it));
     if (th) b.querySelector<HTMLElement>('.th')!.style.backgroundImage = `url(${th})`;
-    b.onclick = () => applyLook(it);
-    if (it.mine) {
-      b.oncontextmenu = (e) => {
-        e.preventDefault();
-        if (confirmDelete(it)) { storePresets(loadPresets().filter((p) => p.id !== it.mine)); renderLooks(); }
-      };
-    }
+    // An own preset: tap it again (or long-press / right-click) for share, .cube and delete.
+    b.onclick = () => { if (it.mine && state.selectedLook === it.key) openPresetSheet(it); else applyLook(it); };
+    if (it.mine) b.oncontextmenu = (e) => { e.preventDefault(); openPresetSheet(it); };
     nodes.push(b);
   }
   box.replaceChildren(...nodes);
@@ -398,12 +407,88 @@ function myGroupHead(): HTMLElement[] {
   b.title = 'Сохранить текущие настройки как пресет';
   b.innerHTML = '<div class="th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></div><span>Сохранить</span>';
   b.onclick = savePreset;
-  return [g, b];
+  const imp = document.createElement('button');
+  imp.id = 'import';
+  imp.className = 'save-tile';
+  imp.title = 'Импорт .cube или файла пресета';
+  imp.innerHTML = '<div class="th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg></div><span>Импорт</span>';
+  imp.onclick = () => $('importFile').click();
+  return [g, b, imp];
 }
 
-function confirmDelete(it: Look): boolean {
-  // A native confirm() is fine here: it only runs on an explicit long-press/right-click.
-  return window.confirm(`Удалить пресет «${it.name}»?`);
+// ---------- sharing presets, .cube in and out ----------
+
+/** The share sheet where there is one (phones), else a download. */
+async function shareOrDownload(files: File[]): Promise<void> {
+  if (navigator.canShare?.({ files })) {
+    try { await navigator.share({ files }); return; } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') return;
+    }
+  }
+  download(files);
+}
+
+const presetSheet = $<HTMLDialogElement>('presetSheet');
+let sheetLook: Look | null = null;
+function openPresetSheet(it: Look): void {
+  sheetLook = it;
+  $('presetName').textContent = it.name;
+  presetSheet.showModal();
+}
+
+async function sharePreset(it: Look): Promise<void> {
+  const lut = it.settings.base.kind === 'lut' ? USER_LUTS.get(it.settings.base.id) : undefined;
+  const text = encodePreset({ name: it.name, settings: it.settings, lut });
+  await shareOrDownload([new File([text], `${fileStem(it.name)}.plenka.json`, { type: 'application/json' })]);
+}
+
+/** The look's colour as a .cube for other editors (grain, halation and the other spatial effects stay out). */
+async function exportCube(it: Look): Promise<void> {
+  const text = formatCube(it.name, await cubeFor(it.settings));
+  await shareOrDownload([new File([text], `${fileStem(it.name)}.cube`, { type: 'text/plain' })]);
+}
+
+function deletePreset(it: Look): void {
+  const rest = loadPresets().filter((p) => p.id !== it.mine);
+  storePresets(rest);
+  const b = it.settings.base;
+  if (b.kind === 'lut' && !rest.some((p) => p.settings.base.kind === 'lut' && p.settings.base.id === b.id)) deleteUserLut(b.id);
+  if (state.selectedLook === it.key) state.selectedLook = '';
+  renderLooks();
+  toast(`Пресет «${it.name}» удалён`);
+}
+
+/** .cube files and preset files: each becomes a preset in «Мои»; the last one is applied. */
+async function importFiles(files: File[]): Promise<void> {
+  const added: UserPreset[] = [];
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      const stem = f.name.replace(/(\.plenka)?\.[^.]+$/i, '');
+      let name: string, settings: Settings;
+      if (/^\s*\{/.test(text)) {
+        const p = decodePreset(text);
+        name = p.name;
+        settings = p.settings;
+        if (p.lut) settings.base = { kind: 'lut', id: await addUserLut(p.lut.name, p.lut.table) };
+      } else {
+        const c = parseCube(text);
+        name = (c.title || stem).slice(0, 60);
+        settings = neutralSettings();
+        settings.base = { kind: 'lut', id: await addUserLut(name, c.table) };
+      }
+      added.push({ id: `${Date.now().toString(36)}${added.length}`, name, settings });
+    } catch (e) {
+      console.warn(e);
+      toast(`${f.name}: ${e instanceof Error ? e.message : e}`, 5000);
+    }
+  }
+  if (!added.length) return;
+  storePresets([...added.reverse(), ...loadPresets()]);
+  toast(added.length === 1 ? `Пресет «${added[0].name}» добавлен в «Мои»` : `${added.length} пресета добавлены в «Мои»`);
+  const last = lookCatalog().find((l) => l.mine === added[0].id);
+  if (last && state.photos.length) applyLook(last);
+  if (state.photos.length) renderLookThumbs(); else renderLooks();
 }
 
 function applyLook(it: Look): void {
@@ -756,6 +841,13 @@ $('share').onclick = async () => {
 };
 $('download').onclick = () => { download(state.results); $<HTMLDialogElement>('done').close(); };
 $('close').onclick = () => $<HTMLDialogElement>('done').close();
+const importInput = $<HTMLInputElement>('importFile');
+importInput.onchange = () => { if (importInput.files) importFiles([...importInput.files]); importInput.value = ''; };
+const onSheet = (fn: (it: Look) => unknown) => () => { presetSheet.close(); if (sheetLook) fn(sheetLook); };
+$('presetShare').onclick = onSheet(sharePreset);
+$('presetCube').onclick = onSheet(exportCube);
+$('presetDelete').onclick = onSheet(deletePreset);
+$('presetCancel').onclick = () => presetSheet.close();
 function savePreset(): void {
   const name = window.prompt('Название пресета', `Мой ${baseName(state.settings)}`);
   if (!name) return;
@@ -878,7 +970,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !=
   });
 }
 
-await loadFilmSims();
+await Promise.all([loadFilmSims(), loadUserLuts()]);
 renderLooks();
 renderAmount();
 renderSliders();

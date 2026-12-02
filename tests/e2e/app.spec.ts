@@ -283,6 +283,68 @@ test('a saved preset survives a reload', async ({ page }) => {
   await expect(page.locator('#looks .look', { hasText: 'Тёплый тест' })).toHaveCount(1);
 });
 
+/** A size-S .cube that swaps red and blue. */
+function swapCube(size = 9): string {
+  const lines = ['TITLE "Swap RB"', `LUT_3D_SIZE ${size}`];
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++)
+    lines.push([b, g, r].map((v) => (v / (size - 1)).toFixed(5)).join(' '));
+  return lines.join('\n');
+}
+
+async function sheetDownload(page: Page, button: string): Promise<{ name: string; text: string }> {
+  const dl = page.waitForEvent('download');
+  await page.click(button);
+  const d = await dl;
+  return { name: d.suggestedFilename(), text: await readFile((await d.path())!, 'utf8') };
+}
+
+test('.cube import, preset file and .cube export, delete', async ({ page }) => {
+  await open(page, JPEG);
+  await page.waitForTimeout(300);
+  const original = await canvasHash(page);
+  await page.setInputFiles('#importFile', { name: 'swap.cube', mimeType: 'application/octet-stream', buffer: Buffer.from(swapCube()) });
+  await expect(page.locator('#toast')).toContainText('Swap RB');
+  const tile = page.locator('#looks .look', { hasText: 'Swap RB' });
+  await expect(tile).toHaveClass(/\bon\b/);                         // applied right away
+  await expect(page.locator('#amount')).toBeVisible();               // «Сила» works for it too
+  await expect.poll(() => canvasHash(page)).not.toBe(original);
+  // The bright disc's surroundings: the top left of the scene is red-ish; after the swap it is blue-ish.
+  const { bytes } = await exportFile(page);
+  const [r, , b] = await jpegPatch(page, bytes, 0.02, 0.05);
+  expect(b).toBeGreaterThan(r);
+  expect(bytes.length).toBeGreaterThan(1000);
+
+  // It survives a reload (the table is in IndexedDB).
+  await page.reload();
+  await page.waitForFunction(() => '__film' in window);
+  await open(page, JPEG);
+  await page.locator('#looks .look', { hasText: 'Swap RB' }).click();
+  // Tapping the chosen own preset again opens its sheet.
+  await page.locator('#looks .look', { hasText: 'Swap RB' }).click();
+  await expect(page.locator('#presetSheet[open]')).toBeVisible();
+  const preset = await sheetDownload(page, '#presetShare');
+  expect(preset.name).toBe('Swap-RB.plenka.json');
+  expect(JSON.parse(preset.text)).toMatchObject({ format: 'plenka-preset', name: 'Swap RB', settings: { base: { kind: 'lut' } }, lut: { size: 33 } });
+
+  await page.locator('#looks .look', { hasText: 'Swap RB' }).click({ button: 'right' });
+  const cube = await sheetDownload(page, '#presetCube');
+  expect(cube.name).toBe('Swap-RB.cube');
+  expect(cube.text).toContain('LUT_3D_SIZE 33');
+  expect(cube.text.trim().split('\n').filter((l) => /^[\d.]+ /.test(l))).toHaveLength(33 ** 3);
+
+  // Delete it, then bring it back from the shared preset file.
+  await page.locator('#looks .look', { hasText: 'Swap RB' }).click({ button: 'right' });
+  await page.click('#presetDelete');
+  await expect(page.locator('#looks .look', { hasText: 'Swap RB' })).toHaveCount(0);
+  await page.setInputFiles('#importFile', { name: preset.name, mimeType: 'application/json', buffer: Buffer.from(preset.text) });
+  await expect(page.locator('#looks .look', { hasText: 'Swap RB' })).toHaveClass(/\bon\b/);
+
+  // A broken file is refused with a message, nothing is added.
+  await page.setInputFiles('#importFile', { name: 'bad.cube', mimeType: 'text/plain', buffer: Buffer.from('LUT_3D_SIZE 4\n0 0 0') });
+  await expect(page.locator('#toast')).toContainText('bad.cube');
+  await expect(page.locator('#looks .look', { hasText: 'bad' })).toHaveCount(0);
+});
+
 test('works offline once the service worker has cached the app', async ({ page, context }) => {
   const cached = await page.evaluate(async () => {
     await navigator.serviceWorker.ready;

@@ -83,6 +83,20 @@
   </div>
 </dialog>
 
+<dialog id="presetSheet" class="sheet glass">
+  <div class="sheet-body">
+    <strong id="presetName">Пресет</strong>
+    <span>Файл пресета откроется в «Плёнке» на другом телефоне, .cube подойдёт для Lightroom, Resolve и других редакторов.</span>
+    <div class="sheet-actions">
+      <button class="btn tint" id="presetShare">Поделиться пресетом</button>
+      <button class="btn ghost" id="presetCube">Экспорт в .cube</button>
+      <button class="btn ghost danger" id="presetDelete">Удалить</button>
+      <button class="btn ghost" id="presetCancel">Отмена</button>
+    </div>
+  </div>
+</dialog>
+<input id="importFile" type="file" multiple hidden>
+
 <dialog id="done" class="sheet glass">
   <div class="sheet-body">
     <strong id="doneTitle">Готово</strong>

@@ -16,7 +16,8 @@ export type SliderKey =
 /** key, label, min, max, tab */
 export type SliderDef = readonly [key: SliderKey, label: string, min: number, max: number, tab: Tab];
 
-export type BaseKind = 'none' | 'stock' | 'sim';
+/** 'lut': a .cube the user imported (USER_LUTS). */
+export type BaseKind = 'none' | 'stock' | 'sim' | 'lut';
 export interface LookBase { kind: BaseKind; id: string }
 
 /** Everything a preset stores: the film base, the paper and every slider. */
@@ -179,6 +180,8 @@ export const PAPER_BY_ID: Readonly<Record<string, Paper | undefined>> = Object.f
 // ---- Film Sims tables (looks/*.lut, uint16 RGB, red fastest) ----
 
 export const FILM_SIMS: FilmSim[] = [];    // filled by loadFilmSims()
+/** Imported .cube tables by id (filled by the app from its storage), resampled to N^3. */
+export const USER_LUTS = new Map<string, { name: string; table: Cube }>();
 const simTables = new Map<string, Cube>();            // id -> Float32Array (N^3 * 3)
 
 export async function loadFilmSims(base = './looks/'): Promise<FilmSim[]> {
@@ -216,6 +219,7 @@ export function grainInfo(s: Settings): GrainInfo {
 export function baseName(s: Settings): string {
   if (s.base.kind === 'stock') return STOCK_BY_ID[s.base.id]?.name ?? s.base.id;
   if (s.base.kind === 'sim') return FILM_SIMS.find((l) => l.id === s.base.id)?.name ?? s.base.id;
+  if (s.base.kind === 'lut') return USER_LUTS.get(s.base.id)?.name ?? 'LUT';
   return 'Без плёнки';
 }
 
@@ -307,7 +311,7 @@ function greyGain(stk: Stock, paper: Paper, dirK: number, paperContrast: number)
 /**
  * Bakes the pointwise part of the look (white balance, film base, paper, tone,
  * colour, fade) into an N^3 RGB float table in sRGB, red fastest.
- * `sim` is the Film Sim table when s.base.kind === 'sim'.
+ * `sim` is the Film Sim table when s.base.kind === 'sim', the imported LUT when 'lut'.
  */
 export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
   const paper = PAPER_BY_ID[s.paperId] ?? PAPERS[0];
@@ -333,7 +337,7 @@ export function bakeCube(s: Settings, sim: Cube | null = null): Cube {
     }
   } else if (s.base.kind === 'sim') {
     mono = !!FILM_SIMS.find((l) => l.id === s.base.id)?.mono;
-  } else {
+  } else if (s.base.kind !== 'lut') {
     sim = null;
   }
   const dirK = (s.dirCouplers / 100) * 0.65;
