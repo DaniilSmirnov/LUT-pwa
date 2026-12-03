@@ -15,6 +15,12 @@ iPhone на экран «Домой». Фото никуда не отправл
   просроченный картридж). Это наши собственные рецепты в
   `tools/extra_looks.py`, подобранные вручную по описаниям плёнок; ничего не
   взято из сторонних LUT-паков.
+- **9 образов из игр** (Пустошь, Заражённый город, Найт-Сити, Дикий Запад,
+  Туманный город, Неон Вайс-Сити, Зона, Курьер, Паркур) и **12 из кино и
+  сериалов** (Матрица, Дорога ярости, Бегущий 2049, Амели, Дюна, Во все
+  тяжкие, Очень странные дела, Джокер, Чернобыль, Драйв, Гранд Будапешт,
+  Нуар). Тоже наши рецепты в `tools/screen_looks.py`: цвет подобран на глаз
+  по тому, как игра или фильм выглядит на экране, без чужих LUT и файлов игр.
 - **9 плёнок SpektraFilm** (Portra 400/160, Gold 200, Ektar 100, Vision3 250D,
   CineStill 800T, Pro 400H, Velvia 50, HP5) и 4 печатные бумаги: порт
   `LookEngine.swift`, формулы совпадают один в один.
@@ -82,7 +88,7 @@ iPhone на экран «Домой». Фото никуда не отправл
 | `src/workers/raw-worker.ts` | RAW через LibRaw: превью 8 бит, экспорт в half float |
 | `src/workers/encode-worker.ts` | JPEG-кодер в воркере для фото больше 16,7 Мп (лимит canvas в iOS Safari) |
 | `src/sw.ts` | Офлайн-кэш всего приложения (~8,5 МБ). Список файлов и версия кэша подставляются при сборке |
-| `public/looks/*.lut` | Film Sims, плёнки и Polaroid: uint16 RGB, 33³, красный быстрее всех |
+| `public/looks/*.lut` | Film Sims, плёнки, Polaroid, игры и кино: uint16 RGB, 33³, красный быстрее всех |
 | `raw/` | Обёртка над LibRaw и `build.sh` для сборки `public/vendor/libraw.{js,wasm}` |
 | `tools/vendor_libheif.sh` | Копирует `public/vendor/libheif.{js,wasm}` из пакета `libheif-js` (версия закреплена в `package.json`) |
 | `tools/heic_fixture.py` | Собирает тестовый `tests/fixtures/iphone.heic` (pillow-heif) |
@@ -109,7 +115,7 @@ npm run preview    # раздать dist/ локально
 список всех файлов и хэш их содержимого, так что любой релиз с изменениями
 получает новый кэш.
 
-Пересобрать таблицы (Film Sims из bionz-x-research плюс `tools/extra_looks.py`):
+Пересобрать таблицы (Film Sims из bionz-x-research плюс `tools/extra_looks.py` и `tools/screen_looks.py`):
 
 ```sh
 python3 tools/gen_looks.py ~/path/to/bionz-x-research

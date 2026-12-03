@@ -201,5 +201,152 @@
   "group": "Polaroid",
   "size": 33,
   "mono": false
+ },
+ {
+  "id": "game-wasteland",
+  "name": "Пустошь",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-infected-city",
+  "name": "Заражённый город",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-night-city",
+  "name": "Найт-Сити",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-wild-west",
+  "name": "Дикий Запад",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-foggy-town",
+  "name": "Туманный город",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-vice-neon",
+  "name": "Неон Вайс-Сити",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-zone",
+  "name": "Зона",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-courier",
+  "name": "Курьер",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-parkour",
+  "name": "Паркур",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-matrix",
+  "name": "Матрица",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-fury-road",
+  "name": "Дорога ярости",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-2049",
+  "name": "Бегущий 2049",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-amelie",
+  "name": "Амели",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-dune",
+  "name": "Дюна",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-breaking-bad",
+  "name": "Во все тяжкие",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-stranger-things",
+  "name": "Очень странные дела",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-joker",
+  "name": "Джокер",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-chernobyl",
+  "name": "Чернобыль",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-drive",
+  "name": "Драйв",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-budapest",
+  "name": "Гранд Будапешт",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-noir",
+  "name": "Нуар",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": true
  }
 ]
