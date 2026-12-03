@@ -28,17 +28,9 @@ IDS = {
     "Зона": "game-zone",
     "Курьер": "game-courier",
     "Паркур": "game-parkour",
-    "Матрица": "screen-matrix",
-    "Дорога ярости": "screen-fury-road",
-    "Бегущий 2049": "screen-2049",
-    "Амели": "screen-amelie",
-    "Дюна": "screen-dune",
     "Во все тяжкие": "screen-breaking-bad",
     "Очень странные дела": "screen-stranger-things",
-    "Джокер": "screen-joker",
     "Чернобыль": "screen-chernobyl",
-    "Драйв": "screen-drive",
-    "Гранд Будапешт": "screen-budapest",
     "Нуар": "screen-noir",
 }
 
@@ -105,38 +97,6 @@ SCREEN_LOOKS = [
      (0.0, 0.0, 0.006), (1.0, 1.0, 1.0)),
 
     # ---- Films and series ----
-    # The Matrix — the code world: green cast over everything, crushed blacks.
-    (SCREEN, R(name="Матрица", shadow_toe=-0.10, mid_contrast=1.18, crossover=0.28, highlight_rolloff=0.40,
-               shoulder=0.35, black_fade=0.006, white_ceiling=0.980, saturation=0.62, warmth=-0.030,
-               red_amber=0.10, green_olive=-0.10, blue_cyan=0.20, highlight_desat=0.35, sky_sat=-0.30,
-               skin_protect=0.35, shadow_tint=-0.060, highlight_tint=-0.040),
-     (0.0, 0.010, 0.0), (0.90, 1.0, 0.86)),
-    # Mad Max: Fury Road — extreme orange desert and teal sky, deep contrast.
-    (SCREEN, R(name="Дорога ярости", shadow_toe=-0.16, mid_contrast=1.28, crossover=0.28, highlight_rolloff=0.40,
-               shoulder=0.35, black_fade=0.0, white_ceiling=0.990, saturation=1.35, warmth=0.090,
-               red_amber=0.25, green_olive=0.30, blue_cyan=0.35, highlight_desat=0.12, sky_luma=-0.06,
-               sky_sat=0.25, foliage_sat=-0.20, red_highlight_hue=0.20, skin_protect=0.50,
-               shadow_warmth=-0.070, shadow_tint=-0.010, highlight_warmth=0.070),
-     (0.0, 0.020, 0.028), (1.0, 0.96, 0.84)),
-    # Blade Runner 2049 — Las Vegas: orange smog, everything one hue, soft blacks.
-    (SCREEN, R(name="Бегущий 2049", shadow_toe=0.10, mid_contrast=1.0, crossover=0.30, highlight_rolloff=0.55,
-               shoulder=0.50, black_fade=0.020, white_ceiling=0.975, saturation=0.58, warmth=0.16,
-               red_amber=0.25, green_olive=0.30, blue_cyan=0.10, highlight_desat=0.20, sky_sat=-0.50,
-               foliage_sat=-0.40, skin_protect=0.25, shadow_warmth=0.040, highlight_warmth=0.080),
-     (0.030, 0.012, 0.0), (1.0, 0.86, 0.60)),
-    # Amélie — warm greens and reds, golden skin, rich and storybook.
-    (SCREEN, R(name="Амели", shadow_toe=-0.06, mid_contrast=1.12, crossover=0.28, highlight_rolloff=0.45,
-               shoulder=0.40, black_fade=0.008, white_ceiling=0.985, saturation=1.22, warmth=0.080,
-               red_amber=-0.06, green_olive=0.18, blue_cyan=0.08, highlight_desat=0.18, sky_sat=-0.20,
-               foliage_luma=0.02, foliage_sat=0.20, red_luma=-0.02, skin_protect=0.75,
-               shadow_warmth=0.010, shadow_tint=-0.030, highlight_warmth=0.060, highlight_tint=-0.015), NO_LIFT, NO_GAIN),
-    # Dune (2021) — muted sand and stone, almost monochrome beige, soft highlights.
-    (SCREEN, R(name="Дюна", shadow_toe=0.02, mid_contrast=1.08, crossover=0.30, highlight_rolloff=0.60,
-               shoulder=0.55, black_fade=0.015, white_ceiling=0.970, saturation=0.48, warmth=0.070,
-               red_amber=0.15, green_olive=0.25, blue_cyan=0.12, highlight_desat=0.40, sky_luma=0.04,
-               sky_sat=-0.40, foliage_sat=-0.40, skin_protect=0.55, shadow_warmth=-0.010,
-               highlight_warmth=0.040),
-     (0.012, 0.010, 0.008), (1.0, 0.975, 0.92)),
     # Breaking Bad — the New Mexico desert scenes: tobacco-yellow, hot and contrasty.
     (SCREEN, R(name="Во все тяжкие", shadow_toe=-0.08, mid_contrast=1.16, crossover=0.28, highlight_rolloff=0.40,
                shoulder=0.35, black_fade=0.006, white_ceiling=0.985, saturation=1.05, warmth=0.10,
@@ -151,33 +111,12 @@ SCREEN_LOOKS = [
                foliage_sat=-0.05, red_highlight_hue=0.08, skin_protect=0.85, shadow_warmth=-0.050,
                shadow_tint=-0.015, highlight_warmth=0.040),
      (0.0, 0.012, 0.020), (1.0, 0.99, 0.95)),
-    # Joker (2019) — sickly teal-green city with sodium-yellow light.
-    (SCREEN, R(name="Джокер", shadow_toe=-0.04, mid_contrast=1.14, crossover=0.28, highlight_rolloff=0.45,
-               shoulder=0.40, black_fade=0.010, white_ceiling=0.975, saturation=0.80, warmth=0.040,
-               red_amber=0.08, green_olive=0.20, blue_cyan=0.20, highlight_desat=0.25, sky_sat=-0.20,
-               foliage_sat=-0.10, skin_protect=0.55, shadow_warmth=-0.040, shadow_tint=-0.050,
-               highlight_warmth=0.050, highlight_tint=-0.030),
-     (0.0, 0.020, 0.012), (0.96, 1.0, 0.86)),
     # Chernobyl (HBO) — Soviet grey-green, drained, overcast, cold skin.
     (SCREEN, R(name="Чернобыль", shadow_toe=0.0, mid_contrast=1.08, crossover=0.29, highlight_rolloff=0.50,
                shoulder=0.45, black_fade=0.014, white_ceiling=0.970, saturation=0.50, warmth=-0.020,
                red_amber=0.10, green_olive=0.20, blue_cyan=0.10, highlight_desat=0.40, sky_sat=-0.40,
                foliage_sat=-0.20, skin_protect=0.35, shadow_warmth=-0.020, shadow_tint=-0.050,
                highlight_warmth=0.010, highlight_tint=-0.030), NO_LIFT, NO_GAIN),
-    # Drive — LA nights: magenta and cyan neon, deep blacks, warm skin.
-    (SCREEN, R(name="Драйв", shadow_toe=-0.12, mid_contrast=1.20, crossover=0.27, highlight_rolloff=0.40,
-               shoulder=0.35, black_fade=0.0, white_ceiling=0.990, saturation=1.15, warmth=0.020,
-               red_amber=-0.10, green_olive=-0.10, blue_cyan=0.20, highlight_desat=0.15, sky_sat=0.10,
-               foliage_sat=-0.15, skin_protect=0.75, shadow_warmth=-0.060, shadow_tint=0.060,
-               highlight_warmth=0.040, highlight_tint=0.030),
-     (0.030, 0.0, 0.045), (1.0, 0.93, 1.0)),
-    # The Grand Budapest Hotel — pastel pinks and powder blues, soft and sweet.
-    (SCREEN, R(name="Гранд Будапешт", shadow_toe=0.12, mid_contrast=0.90, crossover=0.30, highlight_rolloff=0.50,
-               shoulder=0.45, black_fade=0.030, white_ceiling=0.985, saturation=0.88, warmth=0.020,
-               red_amber=-0.14, green_olive=-0.08, blue_cyan=0.20, highlight_desat=0.20, sky_luma=0.05,
-               sky_sat=-0.05, foliage_sat=-0.15, skin_protect=0.75, shadow_warmth=-0.010,
-               shadow_tint=0.040, highlight_warmth=0.020, highlight_tint=0.035),
-     (0.050, 0.030, 0.050), (1.0, 0.93, 0.95)),
     # Sin City / film noir — hard black and white, red filter, deep blacks.
     (SCREEN, R(name="Нуар", shadow_toe=-0.30, mid_contrast=1.45, crossover=0.30, highlight_rolloff=0.30,
                shoulder=0.25, black_fade=0.0, white_ceiling=1.0, sky_luma=-0.12, red_luma=0.06,
