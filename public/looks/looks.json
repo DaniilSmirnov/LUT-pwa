@@ -201,5 +201,290 @@
   "group": "Polaroid",
   "size": 33,
   "mono": false
+ },
+ {
+  "id": "game-wasteland",
+  "name": "Пустошь",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-infected-city",
+  "name": "Заражённый город",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-night-city",
+  "name": "Найт-Сити",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-wild-west",
+  "name": "Дикий Запад",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-foggy-town",
+  "name": "Туманный город",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-vice-neon",
+  "name": "Неон Вайс-Сити",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-zone",
+  "name": "Зона",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-courier",
+  "name": "Курьер",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-parkour",
+  "name": "Паркур",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-leonida",
+  "name": "Леонида",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-witcher",
+  "name": "Ведьмак",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "eh-movie-code-green",
+  "name": "Матрица",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-wasteland",
+  "name": "Безумный Макс",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-amber-haze",
+  "name": "Бегущий 2049",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-montmartre",
+  "name": "Амели",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0 · доработан",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-pastel-hotel",
+  "name": "Гранд Будапешт",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-stairway",
+  "name": "Джокер",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-arrakis",
+  "name": "Дюна",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-red-accent",
+  "name": "Город грехов",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-miami-blue",
+  "name": "Лунный свет",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-night-drive",
+  "name": "Драйв",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0 · доработан",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-bleach-bypass",
+  "name": "Рядовой Райан",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-dust-bowl",
+  "name": "О где же ты, брат",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-coral-soft",
+  "name": "Она",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-crimson-hallway",
+  "name": "Любовное настроение",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-frontier-cold",
+  "name": "Выживший",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-twilight-musical",
+  "name": "Ла-Ла Ленд",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0 · доработан",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-dons-office",
+  "name": "Крёстный отец",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-rain-city",
+  "name": "Семь",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-dreamhouse",
+  "name": "Барби",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "eh-movie-midsummer",
+  "name": "Солнцестояние",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false,
+  "credit": "Editor Hub · CC0 1.0",
+  "source": "https://editor-hub.com/assets/luts"
+ },
+ {
+  "id": "screen-breaking-bad",
+  "name": "Во все тяжкие",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-stranger-things",
+  "name": "Очень странные дела",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-chernobyl",
+  "name": "Чернобыль",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "screen-noir",
+  "name": "Нуар",
+  "group": "Кино и сериалы",
+  "size": 33,
+  "mono": true
  }
 ]
