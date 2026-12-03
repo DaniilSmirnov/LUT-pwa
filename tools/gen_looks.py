@@ -29,7 +29,7 @@ sys.path[:0] = [str(repo / "mods/film_sims"), str(repo / "apps/lut-converter"), 
 import film_recipes_3d as f  # noqa: E402
 from extra_looks import EXTRA, IDS  # noqa: E402
 from screen_looks import SCREEN_LOOKS, IDS as SCREEN_IDS  # noqa: E402
-from cube_looks import CUBE_LOOKS  # noqa: E402
+from cube_looks import CUBE_LOOKS, TWEAKS  # noqa: E402
 
 IDS = {**IDS, **SCREEN_IDS}
 
@@ -79,8 +79,12 @@ for kind, e in entries:
     if kind == "cube":
         lid, name, group, src = e
         rgb = np.clip(fetch_cube(lid, src), 0.0, 1.0)
+        if lid in TWEAKS:                      # our grade on top of theirs
+            recipe, lift, gain = TWEAKS[lid]
+            rgb = np.clip(f.evaluate_recipe_3d(rgb, recipe), 0.0, 1.0)
+            rgb = np.clip(np.array(lift) + (np.array(gain) - np.array(lift)) * rgb, 0.0, 1.0)
         meta = {"id": lid, "name": name, "group": group, "size": N, "mono": False,
-                "credit": f"{src['author']} · {src['license']}", "source": src["page"]}
+                "credit": f"{src['author']} · {src['license']}" + (" · доработан" if lid in TWEAKS else ""), "source": src["page"]}
     else:
         group, recipe, lift, gain = e
         rgb = np.clip(f.evaluate_recipe_3d(grid, recipe), 0.0, 1.0)

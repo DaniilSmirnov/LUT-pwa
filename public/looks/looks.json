@@ -266,6 +266,20 @@
   "mono": false
  },
  {
+  "id": "game-leonida",
+  "name": "Леонида",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
+  "id": "game-witcher",
+  "name": "Ведьмак",
+  "group": "Игры",
+  "size": 33,
+  "mono": false
+ },
+ {
   "id": "eh-movie-code-green",
   "name": "Матрица",
   "group": "Кино и сериалы",
@@ -298,7 +312,7 @@
   "group": "Кино и сериалы",
   "size": 33,
   "mono": false,
-  "credit": "Editor Hub · CC0 1.0",
+  "credit": "Editor Hub · CC0 1.0 · доработан",
   "source": "https://editor-hub.com/assets/luts"
  },
  {
@@ -352,7 +366,7 @@
   "group": "Кино и сериалы",
   "size": 33,
   "mono": false,
-  "credit": "Editor Hub · CC0 1.0",
+  "credit": "Editor Hub · CC0 1.0 · доработан",
   "source": "https://editor-hub.com/assets/luts"
  },
  {
@@ -406,7 +420,7 @@
   "group": "Кино и сериалы",
   "size": 33,
   "mono": false,
-  "credit": "Editor Hub · CC0 1.0",
+  "credit": "Editor Hub · CC0 1.0 · доработан",
   "source": "https://editor-hub.com/assets/luts"
  },
  {

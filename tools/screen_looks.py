@@ -28,6 +28,8 @@ IDS = {
     "Зона": "game-zone",
     "Курьер": "game-courier",
     "Паркур": "game-parkour",
+    "Леонида": "game-leonida",
+    "Ведьмак": "game-witcher",
     "Во все тяжкие": "screen-breaking-bad",
     "Очень странные дела": "screen-stranger-things",
     "Чернобыль": "screen-chernobyl",
@@ -95,6 +97,22 @@ SCREEN_LOOKS = [
               red_amber=-0.06, blue_cyan=0.04, highlight_desat=0.45, sky_luma=0.02, sky_sat=0.12,
               foliage_sat=0.10, skin_protect=0.85, shadow_warmth=-0.020, highlight_warmth=-0.010),
      (0.0, 0.0, 0.006), (1.0, 1.0, 1.0)),
+
+    # GTA VI — Leonida / Vice City today: hot sun, saturated sunset orange and pink,
+    # turquoise water and sky, glossy contrast.
+    (GAMES, R(name="Леонида", shadow_toe=-0.10, mid_contrast=1.18, crossover=0.27, highlight_rolloff=0.40,
+              shoulder=0.38, black_fade=0.0, white_ceiling=0.995, saturation=1.35, warmth=0.100,
+              red_amber=0.06, green_olive=-0.04, blue_cyan=0.22, highlight_desat=0.12, sky_luma=-0.04,
+              sky_sat=0.20, foliage_sat=0.10, red_highlight_hue=0.10, skin_protect=0.80,
+              shadow_warmth=-0.040, shadow_tint=0.030, highlight_warmth=0.070, highlight_tint=0.045),
+     (0.0, 0.020, 0.035), (1.0, 0.95, 0.90)),
+    # The Witcher 3 — painterly fantasy: deep rich greens, golden sunlight, cool blue shadows.
+    (GAMES, R(name="Ведьмак", shadow_toe=-0.06, mid_contrast=1.12, crossover=0.28, highlight_rolloff=0.45,
+              shoulder=0.40, black_fade=0.008, white_ceiling=0.985, saturation=1.22, warmth=0.070,
+              red_amber=0.08, green_olive=0.12, blue_cyan=0.06, highlight_desat=0.20, sky_luma=-0.06,
+              sky_sat=0.05, foliage_luma=-0.03, foliage_sat=0.22, red_highlight_hue=0.06, skin_protect=0.85,
+              shadow_warmth=-0.060, shadow_tint=-0.010, highlight_warmth=0.080, highlight_tint=-0.010),
+     (0.0, 0.010, 0.030), (1.0, 0.96, 0.84)),
 
     # ---- Films and series ----
     # Breaking Bad — the New Mexico desert scenes: tobacco-yellow, hot and contrasty.
